@@ -1,5 +1,5 @@
 {
   "extends": "@react-native/typescript-config",
-  "include": ["**/*.ts", "**/*.tsx"],
+  "include": ["**/*.ts", "**/*.tsx", "src/screens/SignUp.js", "src/screens/Splash.js", "src/screens/Wishlist.jsx", "App.jsx", "src/screens/Profile.js", "src/screens/Notification.js", "src/screens/Login.js", "src/redux/authstore.js", "src/redux/type.js", "src/screens/Cart.js", "src/screens/Home.js", "src/navigation/LoginStack.js", "src/navigation/AuthStack.js", "src/navigation/AppNavigator.js", "src/components/TabNavigatation.js", "src/redux/actions/authActions.js", "src/redux/reducers/authReducer.js"],
   "exclude": ["**/node_modules", "**/Pods"]
 }
