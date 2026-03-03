@@ -8,21 +8,41 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
+  Alert,
 } from 'react-native';
 import React, { useState } from 'react';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import DatePicker from 'react-native-date-picker';
 import EditAddress from './EditAddress';
+import axios from 'axios';
+import { useNavigation } from '@react-navigation/native';
+import BASE_URL from '../constant/Url';
+import AppToast from '../components/AppTost';
 
 
 const { width, height } = Dimensions.get('window');
 
 const SignUp = () => {
+  const navigation = useNavigation();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [date, setDate] = useState(new Date());
   const [open, setOpen] = useState(false);
   const [dobText, setDobText] = useState('');
   const [gender, setGender] = useState('');
   const [genderModalVisible, setGenderModalVisible] = useState(false);
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastType, setToastType] = useState('success');
+  const [toastTitle, setToastTitle] = useState('');
+  const [toastMessage, setToastMessage] = useState('');
+
+  const showToast = (type, title, message) => {
+    setToastType(type);
+    setToastTitle(title);
+    setToastMessage(message);
+    setToastVisible(true);
+  };
 
   const today = new Date();
 
@@ -35,11 +55,10 @@ const SignUp = () => {
   const handleConfirm = selectedDate => {
     setOpen(false);
     setDate(selectedDate);
-
-    // Format the date for the input display
     const formattedDate = selectedDate.toLocaleDateString();
     setDobText(formattedDate);
   };
+
   const [addressModalVisible, setAddressModalVisible] = useState(false);
   const [address, setAddress] = useState('');
   const [latitude, setLatitude] = useState(null);
@@ -47,6 +66,71 @@ const SignUp = () => {
   const [houseNumber, setHouseNumber] = useState('');
   const [landmark, setLandmark] = useState('');
   const [pincode, setPincode] = useState('');
+
+  const getGenderValue = () => {
+    if (gender === 'Male') return 1;
+    if (gender === 'Female') return 2;
+    if (gender === 'Others') return 3;
+    return null;
+  };
+
+  // ✅ SIGNUP API INTEGRATION
+  const handleSignUp = async () => {
+    if (!name || !phone || !email || !dobText || !gender || !address) {
+      showToast('warning', 'Missing Fields', 'Please fill all required fields');
+      return;
+    }
+
+    if (phone.length !== 10) {
+      showToast('warning', 'Invalid Phone', 'Phone number must be exactly 10 digits');
+      return;
+    }
+
+    try {
+      const formattedDOB = date.toISOString().split('T')[0];
+      const response = await axios.post(
+        `${BASE_URL}user/signup`,
+        {
+          name: name,
+          phone: phone,
+          email: email,
+          date_of_birth: formattedDOB,   // ✅ FIXED
+          gender: getGenderValue(),
+          full_address: address,
+          latitude: latitude,
+          longitude: longitude,
+          address_type: "home",          // ✅ FIXED
+          landmark: landmark,
+          pincode: pincode,
+        }
+      );
+
+      console.log('Signup Response:', response.data);
+
+      if (response.status === 200) {
+        showToast(
+          'success',
+          'Account Created',
+          response.data.message || 'Account created successfully'
+        );
+
+        setTimeout(() => {
+          navigation.replace('Login');
+        }, 2500);
+      }
+      else {
+        showToast('error', 'Error', response.data.message || 'Failed to create account');
+      }
+    } catch (error) {
+      console.log('Signup Error:', error.response?.data || error.message);
+
+      showToast(
+        'error',
+        'Signup Failed',
+        error.response?.data?.message || 'Something went wrong'
+      );
+    }
+  };
 
   return (
     <>
@@ -78,6 +162,7 @@ const SignUp = () => {
                 placeholder="Name"
                 style={styles.input}
                 placeholderTextColor="#C7C7CD"
+                onChangeText={setName}
               />
             </View>
 
@@ -91,7 +176,12 @@ const SignUp = () => {
                 style={styles.input}
                 keyboardType="phone-pad"
                 placeholderTextColor="#C7C7CD"
-              />
+                value={phone}
+                maxLength={10}                     // ✅ limits to 10 digits
+                onChangeText={(text) => {
+                  const cleaned = text.replace(/[^0-9]/g, '');  // ✅ allow only numbers
+                  setPhone(cleaned);
+                }} />
             </View>
 
             <View style={styles.inputWrapper}>
@@ -104,6 +194,7 @@ const SignUp = () => {
                 style={styles.input}
                 keyboardType="email-address"
                 placeholderTextColor="#C7C7CD"
+                onChangeText={setEmail}
               />
             </View>
 
@@ -121,10 +212,10 @@ const SignUp = () => {
                 style={styles.input}
                 placeholderTextColor="#C7C7CD"
                 value={dobText}
-                editable={false} // Prevents manual typing
-                pointerEvents="none" // Ensures touch goes to TouchableOpacity
+                editable={false}
               />
             </TouchableOpacity>
+
             <TouchableOpacity
               style={styles.inputWrapper}
               onPress={() => setGenderModalVisible(true)}
@@ -140,13 +231,13 @@ const SignUp = () => {
                 placeholderTextColor="#C7C7CD"
                 value={gender}
                 editable={false}
-                pointerEvents="none"
               />
               <Image
-                source={require('../assets/dropdown.png')} // add your arrow image
+                source={require('../assets/dropdown.png')}
                 style={styles.dropdownIcon}
               />
             </TouchableOpacity>
+
             <TouchableOpacity
               style={styles.inputWrapper}
               onPress={() => setAddressModalVisible(true)}
@@ -162,11 +253,10 @@ const SignUp = () => {
                 placeholderTextColor="#C7C7CD"
                 value={address}
                 editable={false}
-                pointerEvents="none"
               />
             </TouchableOpacity>
           </View>
-          {/* Location Button */}
+
           <TouchableOpacity style={styles.locationButton}>
             <Image
               source={require('../assets/target.png')}
@@ -175,18 +265,20 @@ const SignUp = () => {
             <Text style={styles.locationText}>Use current location</Text>
           </TouchableOpacity>
         </View>
+
         <DatePicker
           modal
           mode="date"
           open={open}
           date={date}
-          maximumDate={maximumDate} // Restricts selection to 2008 and earlier
+          maximumDate={maximumDate}
           onConfirm={handleConfirm}
           onCancel={() => setOpen(false)}
           title="Select Date of Birth"
           confirmText="Confirm"
           cancelText="Cancel"
         />
+
         <View style={styles.bottomRow}>
           <Image
             source={require('../assets/login buttom.png')}
@@ -196,7 +288,7 @@ const SignUp = () => {
 
           <TouchableOpacity
             activeOpacity={0.8}
-            onPress={() => console.log('Signup pressed')}
+            onPress={handleSignUp}
             style={styles.signupBtnWrapper}
           >
             <Text style={styles.signupText}>Sign up</Text>
@@ -208,16 +300,14 @@ const SignUp = () => {
           </TouchableOpacity>
         </View>
       </KeyboardAwareScrollView>
-      <Modal
-        visible={genderModalVisible}
-        transparent
-        animationType="fade"
-      >
+
+      {/* Gender Modal */}
+      <Modal visible={genderModalVisible} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalContainer}>
             <Text style={styles.modalTitle}>Select Gender</Text>
 
-            {['Male', 'Female', 'Others'].map(item => (
+            {['Male', 'Female', 'Others'].map((item, index) => (
               <TouchableOpacity
                 key={item}
                 style={styles.modalOption}
@@ -227,6 +317,7 @@ const SignUp = () => {
                 }}
               >
                 <Text style={styles.modalOptionText}>{item}</Text>
+                {index !== 2 && <View style={styles.modalDivider} />}
               </TouchableOpacity>
             ))}
 
@@ -234,20 +325,18 @@ const SignUp = () => {
               onPress={() => setGenderModalVisible(false)}
               style={styles.modalCancel}
             >
-              <Text style={{ color: 'red' }}>Cancel</Text>
+              <Text style={{ color: 'red', marginTop: 15 }}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
-      <Modal
-        visible={addressModalVisible}
-        animationType="slide"
-      >
+
+      {/* Address Modal */}
+      <Modal visible={addressModalVisible} animationType="slide">
         <View style={styles.addressModalOverlay}>
           <View style={styles.addressModalContainer}>
             <EditAddress
               onSave={(data) => {
-                // 🔴 ADDED — Save returned data
                 setAddress(data.address);
                 setLatitude(data.latitude);
                 setLongitude(data.longitude);
@@ -255,11 +344,18 @@ const SignUp = () => {
                 setLandmark(data.landmark);
                 setPincode(data.pincode);
               }}
-              onClose={() => setAddressModalVisible(false)} // 🔴 ADDED
+              onClose={() => setAddressModalVisible(false)}
             />
           </View>
         </View>
       </Modal>
+      <AppToast
+        visible={toastVisible}
+        type={toastType}
+        title={toastTitle}
+        message={toastMessage}
+        onHide={() => setToastVisible(false)}
+      />
     </>
   );
 };
@@ -399,5 +495,10 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 25,
     borderTopRightRadius: 25,
     overflow: 'hidden',
+  },
+  modalDivider: {
+    height: 1,
+    backgroundColor: '#E5E5E5',
+    marginVertical: 10,
   },
 });

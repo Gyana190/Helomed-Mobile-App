@@ -8,7 +8,6 @@ import {
   TextInput,
   TouchableOpacity,
   Image,
-  Alert,
 } from 'react-native';
 import React, { useRef, useState } from 'react';
 import axios from 'axios';
@@ -17,6 +16,7 @@ import { useDispatch } from 'react-redux';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LOGIN_SUCCESS } from '../redux/actions/authActions';
 import { useNavigation } from '@react-navigation/native';
+import AppToast from '../components/AppTost'; // ✅ FIX NAME
 
 const { width, height } = Dimensions.get('window');
 
@@ -29,33 +29,50 @@ const LoginVerification = ({ route }) => {
   const [loading, setLoading] = useState(false);
   const inputRefs = useRef([]);
 
-  // Handle OTP input change
+  // ✅ SINGLE TOAST OBJECT (LIKE REFERENCE)
+  const [toast, setToast] = useState({
+    visible: false,
+    type: 'success',
+    title: '',
+    message: '',
+  });
+
+  const showToast = (type, title, message) => {
+    setToast({
+      visible: true,
+      type,
+      title,
+      message,
+    });
+  };
+
+  // OTP input change
   const handleChange = (text, index) => {
     const newOtp = [...otp];
     newOtp[index] = text;
     setOtp(newOtp);
 
-    if (text && index < 5) {
+    if (text && index < 3) {
       inputRefs.current[index + 1]?.focus();
     }
   };
 
-  // Handle backspace focus
   const handleKeyPress = (e, index) => {
     if (e.nativeEvent.key === 'Backspace' && index > 0 && otp[index] === '') {
       inputRefs.current[index - 1]?.focus();
     }
   };
 
-  // Verify OTP
   const verifyOtp = async () => {
     const enteredOtp = otp.join('');
+
     if (enteredOtp.length !== 4) {
-      Alert.alert('Error', 'Enter valid 4 digit OTP');
+      showToast('warning', 'Warning', 'Enter valid 4 digit OTP');
       return;
     }
 
     setLoading(true);
+
     try {
       const response = await axios.post(
         `${BASE_URL}user/verify-otp`,
@@ -63,82 +80,93 @@ const LoginVerification = ({ route }) => {
         { headers: { 'Content-Type': 'application/json' } },
       );
 
-      console.log('VERIFY RESPONSE 👉', response.data);
-
       const token = response.data?.token || response.data?.data?.token;
+
       if (token) {
         await AsyncStorage.setItem('token', token);
-        console.log('✅ TOKEN SAVED',token);
+        await AsyncStorage.setItem('isLoggedIn', 'true');
+
+        // ✅ SHOW TOAST FIRST
+        showToast('success', 'Success!', 'Login successful');
+
+        // ✅ DELAY AUTH CHANGE (IMPORTANT)
+        setTimeout(() => {
+          dispatch({ type: LOGIN_SUCCESS });
+        }, 1200);
       } else {
-        console.log('❌ TOKEN NOT FOUND IN RESPONSE');
+        showToast('error', 'Error', 'Token not received');
       }
-
-      await AsyncStorage.setItem('isLoggedIn', 'true');
-      dispatch({ type: LOGIN_SUCCESS });
-
-      Alert.alert('Success', 'Logged in successfully');
-    }  catch (error) {
-      console.log(
-        'OTP VERIFY ERROR 👉',
-        error?.response?.data || error.message,
-      );
-      Alert.alert('Error', 'Invalid OTP');
+    } catch (error) {
+      showToast('error', 'Error', 'Invalid OTP');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <ImageBackground
-        source={require('../assets/login top.png')}
-        style={styles.topWave}
-        resizeMode="stretch"
+    <View style={{ flex: 1 }}>
+      {/* ✅ TOAST AT TOP (LIKE REFERENCE) */}
+      <AppToast
+        visible={toast.visible}
+        type={toast.type}
+        title={toast.title}
+        message={toast.message}
+        onHide={() => setToast({ ...toast, visible: false })}
       />
 
-      <View style={styles.content}>
-        <Text style={styles.title}>Enter Verification Code</Text>
-        <Text style={styles.subtitle}>We have sent you a 6 digit code on</Text>
-        <Text style={styles.phone}>+91 {phone}</Text>
-
-        <View style={styles.otpContainer}>
-          {otp.map((value, index) => (
-            <TextInput
-              key={index}
-              value={value}
-              ref={ref => (inputRefs.current[index] = ref)}
-              onChangeText={text =>
-                handleChange(text.replace(/[^0-9]/g, ''), index)
-              }
-              onKeyPress={e => handleKeyPress(e, index)}
-              keyboardType="numeric"
-              maxLength={1}
-              style={styles.otpBox}
-            />
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.rowContainer}>
+      <ScrollView contentContainerStyle={styles.container}>
         <ImageBackground
-          source={require('../assets/login buttom.png')}
-          style={styles.bottomImage}
+          source={require('../assets/login top.png')}
+          style={styles.topWave}
           resizeMode="stretch"
         />
 
-        <TouchableOpacity
-          style={styles.signupButtonWrapper}
-          onPress={verifyOtp}
-        >
-          <Text style={styles.signupText}>Sign In</Text>
-          <Image
-            source={require('../assets/signup button.png')}
-            style={styles.signupButton}
-            resizeMode="contain"
+        <View style={styles.content}>
+          <Text style={styles.title}>Enter Verification Code</Text>
+          <Text style={styles.subtitle}>
+            We have sent you a 4 digit code on
+          </Text>
+          <Text style={styles.phone}>+91 {phone}</Text>
+
+          <View style={styles.otpContainer}>
+            {otp.map((value, index) => (
+              <TextInput
+                key={index}
+                value={value}
+                ref={ref => (inputRefs.current[index] = ref)}
+                onChangeText={text =>
+                  handleChange(text.replace(/[^0-9]/g, ''), index)
+                }
+                onKeyPress={e => handleKeyPress(e, index)}
+                keyboardType="numeric"
+                maxLength={1}
+                style={styles.otpBox}
+              />
+            ))}
+          </View>
+        </View>
+
+        <View style={styles.rowContainer}>
+          <ImageBackground
+            source={require('../assets/login buttom.png')}
+            style={styles.bottomImage}
+            resizeMode="stretch"
           />
-        </TouchableOpacity>
-      </View>
-    </ScrollView>
+
+          <TouchableOpacity
+            style={styles.signupButtonWrapper}
+            onPress={verifyOtp}
+          >
+            <Text style={styles.signupText}>Sign In</Text>
+            <Image
+              source={require('../assets/signup button.png')}
+              style={styles.signupButton}
+              resizeMode="contain"
+            />
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    </View>
   );
 };
 

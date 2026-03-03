@@ -3,11 +3,11 @@ import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 
 import Home from '../screens/Home';
-import Wallet from '../screens/Wallet';
 import Order from '../screens/Order';
 import Profile from '../screens/Profile';
 import Category from '../screens/Category'
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Sos from '../screens/Sos';
 
 const Tab = createBottomTabNavigator();
 
@@ -56,10 +56,10 @@ const Tabnavigator = () => {
               iconSource = focused
                 ? require('../assets/categoryfill.png')
                 : require('../assets/category.png');
-            } else if (route.name === 'Wallet') {
+            } else if (route.name === 'SOS') {
               iconSource = focused
-                ? require('../assets/activewallet.png')
-                : require('../assets/wallet.png');
+                ? require('../assets/sosactive.png')
+                : require('../assets/sos.png');
             } else if (route.name === 'Order') {
               iconSource = focused
                 ? require('../assets/active_order.png')
@@ -86,7 +86,7 @@ const Tabnavigator = () => {
       >
         <Tab.Screen name="Home" component={Home} />
         <Tab.Screen name="Category" component={Category} />
-        <Tab.Screen name="Wallet" component={Wallet} />
+        <Tab.Screen name="SOS" component={Sos} />
         <Tab.Screen name="Order" component={Order} />
         <Tab.Screen name="Profile" component={Profile} />
       </Tab.Navigator>

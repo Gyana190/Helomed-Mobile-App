@@ -9,9 +9,14 @@ import {
   Animated,
   ImageBackground,
 } from 'react-native';
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import LinearGradient from 'react-native-linear-gradient';
 import { ScrollView } from 'react-native-gesture-handler';
+import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import BASE_URL from '../constant/Url';
+import { useFocusEffect } from '@react-navigation/native';
+
 
 const { width } = Dimensions.get('window');
 
@@ -123,45 +128,6 @@ const banners = [
   require('../assets/banner.png'),
   require('../assets/banner.png'),
 ];
-const CATEGORYDATA = [
-  {
-    id: '1',
-    title: 'Medicine & Supplements',
-    image: require('../assets/medicines.png'),
-    type: 'medicine',
-  },
-  {
-    id: '2',
-    title: 'Food & Nutrition',
-    image: require('../assets/supliments.png'),
-    type: 'nutrition',
-  },
-  {
-    id: '3',
-    title: 'Baby & Personal\nHygiene Essentials',
-    image: require('../assets/Group 49.png'),
-    type: 'baby',
-  },
-  {
-    id: '4',
-    title: 'Medical Devices',
-    image: require('../assets/Group 55.png'),
-    type: 'devices',
-  },
-  {
-    id: '5',
-    title: 'Personal Care',
-    image: require('../assets/Group 57.png'),
-    type: 'Personal',
-  },
-  {
-    id: '6',
-    title: 'Explore More',
-    image: require('../assets/Group 59.png'),
-    type: 'Explore',
-  },
-];
-
 const middlebanner = [
   require('../assets/banner2.png'),
   require('../assets/banner2.png'),
@@ -206,6 +172,117 @@ const Home = ({ navigation }) => {
   const scrollX = useRef(new Animated.Value(0)).current;
   const middleScrollX = useRef(new Animated.Value(0)).current;
   const [activeCategory, setActiveCategory] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [cartCount, setCartCount] = useState(0);
+
+  useEffect(() => {
+    fetchCategories();
+  }, []);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchCartCount();
+    }, [])
+  );
+
+  const fetchCategories = async () => {
+    console.log("HYYYY");
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      if (!token) {
+        console.log('❌ No token found');
+        return;
+      }
+
+      const response = await axios.get(`${BASE_URL}product-category/`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+
+      });
+
+      // ✅ CONSOLE CATEGORY ARRAY
+      console.log("✅ CATEGORY DATA:", response.data?.data);
+      const data = response.data?.data || [];
+
+      const formatted = data.map(item => ({
+        id: item.id,
+        title: item.name,
+        image: {
+          uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.icon_url}`,
+        },
+      }));
+
+      setCategories(formatted);
+    } catch (error) {
+      console.log(
+        '❌ Category fetch error:',
+        error.response?.data || error.message,
+      );
+    }
+  };
+
+  // ✅ ADDED FUNCTION
+  const fetchCartCount = async () => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.get(
+        `${BASE_URL}user-cart/cart/count`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      console.log("Cart Count API:", response.data);
+
+      // ✅ FIXED HERE
+      const totalCount = response.data?.data?.total_items ?? 0;
+
+      setCartCount(totalCount);
+
+    } catch (error) {
+      console.log(
+        '❌ Cart count error:',
+        error.response?.data || error.message,
+      );
+    }
+  };
+
+  const addToCart = async (retailerProductId) => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.post(
+        `${BASE_URL}user-cart/cart`,
+        {
+          retailer_product_id: retailerProductId,
+          quantity: 1, // you can change dynamically later
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      console.log("✅ Added to cart:", response.data);
+
+      // 🔥 IMPORTANT — refresh badge instantly
+      fetchCartCount();
+
+    } catch (error) {
+      console.log(
+        "❌ Add to cart error:",
+        error.response?.data || error.message
+      );
+    }
+  };
 
   return (
     <ScrollView
@@ -250,25 +327,45 @@ const Home = ({ navigation }) => {
                   />
                 </TouchableOpacity>
               </View>
+              {/* ✅ SHOW BADGE ONLY IF CART HAS ITEMS */}
+              {cartCount > 0 && (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{cartCount}</Text>
+                </View>
+              )}
+            </View>
+            <View style={styles.iconWrapper}>
+              <View style={styles.iconBox}>
+                <TouchableOpacity
+                  onPress={() => navigation.navigate('Wishlist')}
+                >
+                  <Image
+                    source={require('../assets/wishlist_icon.png')}
+                    style={styles.wishlisticon} resizeMode='contain'
+                  />
+                </TouchableOpacity>
+              </View>
               <View style={styles.badge}>
-                <Text style={styles.badgeText}>1</Text>
+                <Text style={styles.badgeText}>3</Text>
               </View>
             </View>
           </View>
         </View>
-
         {/* ===== Search ===== */}
-        <View style={styles.searchBox}>
+        <TouchableOpacity
+          style={styles.searchBox}
+          activeOpacity={0.8}
+          onPress={() => navigation.navigate('Search_Page')}
+        >
           <Image
             source={require('../assets/search.png')}
             style={styles.searchIcon}
           />
-          <TextInput
-            placeholder="Find medicines and pharmacy stores..."
-            placeholderTextColor="#8E8E8E"
-            style={styles.input}
-          />
-        </View>
+          <Text style={{ color: '#8E8E8E', fontSize: 14 }}>
+            Find medicines and pharmacy stores...
+          </Text>
+        </TouchableOpacity>
+
 
         {/* ===== Banner Slider ===== */}
         <Animated.ScrollView
@@ -342,29 +439,34 @@ const Home = ({ navigation }) => {
         </View>
 
         <View style={styles.categoryGrid}>
-          {CATEGORYDATA.map(item => (
+          {categories.map(item => (
             <TouchableOpacity
               key={item.id}
               activeOpacity={0.8}
               style={[
                 styles.categoryCard,
-                activeCategory === item.id && styles.activeCategoryCard, // 🔧 FIX
+                activeCategory == item.id && styles.activeCategoryCard,
               ]}
               onPress={() => {
-                setActiveCategory(item.id); // 🔧 FIX: store ID not type
+                setActiveCategory(item.id);
 
                 navigation.navigate('medicine_category', {
-                  categoryId: item.id,     // 🔧 FIX: for filtering later
-                  title: item.title, 
-                  categories: CATEGORYDATA,      // 🔧 FIX: title comes ONLY from Home
+                  categoryId: item.id,
+                  title: item.title,
+                  categories: categories, // 🔥 pass dynamic categories
                 });
               }}
             >
-              <Image source={item.image} style={styles.categoryImage} />
+              <Image
+                source={item.image}
+                style={styles.categoryImage}
+                resizeMode="contain"
+              />
               <Text style={styles.categoryText}>{item.title}</Text>
             </TouchableOpacity>
           ))}
         </View>
+
       </View>
       <Animated.ScrollView
         horizontal
@@ -471,7 +573,8 @@ const Home = ({ navigation }) => {
               <Text style={styles.mrp}>₹ {item.mrp}</Text>
               <Text style={styles.price}>₹ {item.price}</Text>
 
-              <TouchableOpacity style={styles.addBtn}>
+              <TouchableOpacity style={styles.addBtn}
+                onPress={() => addToCart(item.id)}>
                 <Text style={styles.addText}>ADD</Text>
               </TouchableOpacity>
             </View>
@@ -836,6 +939,7 @@ const styles = StyleSheet.create({
   },
   headerIcons: { flexDirection: 'row' },
   icon: { height: 20, width: 20 },
+  wishlisticon: { height: 18, width: 18 },
   iconBox: {
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
@@ -941,9 +1045,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginTop: 18,
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 22,
   },
-  searchIcon: { height: 18, marginRight: 8, width: 18 },
+  searchIcon: { height: 22, marginRight: 8, width: 18 },
   sectionContainer: { marginVertical: 20, backgroundColor: '#ffffff' },
   sectionTitle: { color: '#000', fontSize: 18, fontWeight: 'bold' },
   selfCareHeader: { flexDirection: 'row', marginBottom: 25 },

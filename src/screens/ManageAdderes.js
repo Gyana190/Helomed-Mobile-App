@@ -5,75 +5,219 @@ import {
     StyleSheet,
     TouchableOpacity,
     Image,
+    ActivityIndicator,
+    Alert,
 } from 'react-native';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
-
+import { useNavigation, useRoute } from '@react-navigation/native';
+import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import BASE_URL from '../constant/Url';
 
 const ManageAddress = () => {
     const navigation = useNavigation();
-    const [showMenu, setShowMenu] = useState(false);
+    const route = useRoute();
 
-    // 🔹 Dummy static data (UI only)
-    const profile = {
-        shop_name: 'My Medical Store',
-        full_address: '123, Main Street, Near City Mall, Mumbai',
-        phone: '9876543210',
+    const [addressData, setAddressData] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [openMenuIndex, setOpenMenuIndex] = useState(null);
+
+    useEffect(() => {
+        const unsubscribe = navigation.addListener('focus', () => {
+            fetchAddress();
+        });
+
+        return unsubscribe;
+    }, [navigation]);
+
+    const fetchAddress = async () => {
+        try {
+            setLoading(true);
+
+            const token = await AsyncStorage.getItem('token');
+
+            const response = await axios.get(
+                `${BASE_URL}user-address/address`,
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+
+            console.log('ADDRESS API RESPONSE:', response.data);
+
+            let addresses = [];
+
+            if (Array.isArray(response.data)) {
+                addresses = response.data;
+            } else if (Array.isArray(response.data?.data)) {
+                addresses = response.data.data;
+            } else if (Array.isArray(response.data?.address)) {
+                addresses = response.data.address;
+            } else {
+                addresses = [];
+            }
+
+            setAddressData(addresses);
+        } catch (error) {
+            console.log(
+                'Address Fetch Error:',
+                error.response?.data || error.message
+            );
+            setAddressData([]);
+        } finally {
+            setLoading(false);
+        }
     };
 
+
+    const handleDeleteAddress = async (id) => {
+        Alert.alert(
+            'Delete Address',
+            'Are you sure you want to delete this address?',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            const token = await AsyncStorage.getItem('token');
+
+                            const response = await axios.delete(
+                                `${BASE_URL}user-address/address/${id}`,
+                                {
+                                    headers: {
+                                        Authorization: `Bearer ${token}`,
+                                    },
+                                }
+                            );
+
+                            if (response.data?.success) {
+                                setAddressData((prev) =>
+                                    prev.filter((item) => item.id !== id)
+                                );
+
+                                setOpenMenuIndex(null);
+                            }
+                        } catch (error) {
+                            console.log(
+                                'Delete Error:',
+                                error.response?.data || error.message
+                            );
+                        }
+                    },
+                },
+            ]
+        );
+    };
+
+
+
+
     return (
-        <ScrollView
-            style={styles.scrollcontainer}
-            contentContainerStyle={styles.contentContainer}
-        >
-            <SafeAreaView style={styles.container}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#fff' }}>
+            <ScrollView contentContainerStyle={{ paddingBottom: 30 }}>
+
                 {/* HEADER */}
                 <View style={styles.screenHeader}>
-                    <TouchableOpacity>
+                    <TouchableOpacity onPress={() => navigation.goBack()}>
                         <Image
                             source={require('../assets/back.png')}
                             style={styles.backButton}
                         />
                     </TouchableOpacity>
+
                     <Text style={styles.screenTitle}>Manage Address</Text>
                 </View>
 
-                <View style={styles.addcontainer}>
-                    {/* ADD BUTTON */}
-                    <TouchableOpacity style={styles.addButton}>
-                        <Image
-                            source={require('../assets/plusblue.png')}
-                            style={{ width: 20, height: 20 }}
-                        />
-                        <Text style={styles.addButtonText}>Add another address</Text>
-                    </TouchableOpacity>
+                {/* ADD BUTTON */}
+                <TouchableOpacity
+                    style={styles.addButton}
+                    onPress={() => navigation.navigate('Edit_address')}
+                >
+                    <Image
+                        source={require('../assets/plusblue.png')}
+                        style={{ width: 20, height: 20 }}
+                    />
+                    <Text style={styles.addButtonText}>
+                        Add another address
+                    </Text>
+                </TouchableOpacity>
 
-                    <View style={styles.divider} />
+                <View style={styles.divider} />
 
-                    {/* ADDRESS CARD */}
-                    <View style={styles.addressContainer}>
-                        <View style={styles.headerRow}>
-                            <Text style={styles.titleText}>
-                                {profile.shop_name}
-                            </Text>
+                {/* LOADING */}
+                {loading && (
+                    <ActivityIndicator
+                        size="large"
+                        color="#2c7da0"
+                        style={{ marginTop: 30 }}
+                    />
+                )}
 
-                            <TouchableOpacity onPress={() => setShowMenu(!showMenu)}>
-                                <Image
-                                    source={require('../assets/movevertical.png')}
-                                    style={{ width: 20, height: 30 }}
-                                />
-                            </TouchableOpacity>
+                {/* EMPTY STATE */}
+                {!loading && addressData.length === 0 && (
+                    <Text style={styles.emptyText}>
+                        No address found
+                    </Text>
+                )}
 
-                            {/* MENU */}
-                            {showMenu && (
+                {/* ADDRESS LIST */}
+                {/* ADDRESS LIST */}
+                {!loading &&
+                    addressData.map((item, index) => (
+                        <TouchableOpacity
+                            key={item.address_id || index}
+                            style={styles.addressCard}
+                            activeOpacity={0.7}
+                            onPress={async () => {
+                                try {
+                                    if (route.params?.selectionMode) {
+                                        await AsyncStorage.setItem(
+                                            'selected_address',
+                                            JSON.stringify(item)
+                                        );
+
+                                        navigation.goBack(); // ✅ Only go back if opened from Cart
+                                    }
+                                } catch (error) {
+                                    console.log('Address Save Error:', error);
+                                }
+                            }}
+                        >
+                            {/* TOP ROW */}
+                            <View style={styles.headerRow}>
+                                <Text style={styles.titleText}>
+                                    {item.address_type || 'Address'}
+                                </Text>
+
+                                <TouchableOpacity
+                                    onPress={() =>
+                                        setOpenMenuIndex(
+                                            openMenuIndex === index ? null : index
+                                        )
+                                    }
+                                >
+                                    <Image
+                                        source={require('../assets/movevertical.png')}
+                                        style={{ width: 20, height: 20 }}
+                                    />
+                                </TouchableOpacity>
+                            </View>
+
+                            {/* MENU DROPDOWN */}
+                            {openMenuIndex === index && (
                                 <View style={styles.menuDropdown}>
                                     <TouchableOpacity
                                         style={styles.menuItem}
                                         onPress={() => {
-                                            setShowMenu(false);
+                                            setOpenMenuIndex(null);
                                             navigation.navigate('Edit_address', {
-                                                profileData: profile,
+                                                address_id: item.id,
+                                                phone: item.phone,
                                             });
                                         }}
                                     >
@@ -82,57 +226,54 @@ const ManageAddress = () => {
 
                                     <TouchableOpacity
                                         style={styles.menuItem}
-                                        onPress={() => setShowMenu(false)}
+                                        onPress={() => {
+                                            setOpenMenuIndex(null);
+                                            handleDeleteAddress(item.id);
+                                        }}
                                     >
-                                        <Text style={styles.menuText}>Delete</Text>
+                                        <Text style={[styles.menuText, { color: 'red' }]}>
+                                            Delete
+                                        </Text>
                                     </TouchableOpacity>
                                 </View>
                             )}
-                        </View>
 
-                        <Text style={styles.addressLine}>
-                            {profile.full_address}
-                        </Text>
+                            {/* ADDRESS DETAILS */}
+                            <Text style={styles.addressLine}>
+                                {item.full_address}
+                            </Text>
 
-                        <Text style={styles.phoneLine}>
-                            Ph: {profile.phone}
-                        </Text>
-                    </View>
-                </View>
-            </SafeAreaView>
-        </ScrollView>
+                            <Text style={styles.phoneLine}>
+                                Ph: {item.phone}
+                            </Text>
+
+                            <View style={styles.divider} />
+                        </TouchableOpacity>
+                    ))}
+
+            </ScrollView>
+        </SafeAreaView>
     );
 };
 
 export default ManageAddress;
 
-
-
 const styles = StyleSheet.create({
-    scrollcontainer: {
-        flex: 1,
-        backgroundColor: '#fff',
-    },
-    container: {
-        paddingHorizontal: 2,
-        flex: 1,
-        paddingBottom: 30,
-    },
     screenHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 10,
-        marginTop: 20,
+        paddingHorizontal: 15,
+        marginTop: 15,
+        marginBottom: 15,
     },
     backButton: {
         width: 20,
         height: 20,
     },
-
     screenTitle: {
-        fontSize: 16,
+        fontSize: 18,
         fontWeight: 'bold',
-        marginLeft: 16,
+        marginLeft: 15,
     },
     addButton: {
         flexDirection: 'row',
@@ -141,65 +282,58 @@ const styles = StyleSheet.create({
         paddingVertical: 15,
     },
     addButtonText: {
-        color: '#2c7da0', // Professional blue color
+        color: '#2c7da0',
         fontSize: 16,
         marginLeft: 10,
         fontWeight: '500',
     },
     divider: {
         height: 1,
-        backgroundColor: '#f0f0f0',
+        backgroundColor: '#eee',
         marginHorizontal: 15,
+        marginTop: 10,
     },
-    addressContainer: {
-        padding: 20,
+    addressCard: {
+        paddingHorizontal: 20,
+        paddingVertical: 15,
     },
     headerRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 8,
     },
     titleText: {
-        fontSize: 18,
+        fontSize: 16,
         fontWeight: 'bold',
-        color: '#333',
     },
     addressLine: {
         fontSize: 14,
         color: '#666',
-        lineHeight: 20,
+        marginTop: 8,
     },
     phoneLine: {
         fontSize: 14,
         color: '#666',
         marginTop: 4,
     },
-    addcontainer: {
-        marginTop: 60,
+    emptyText: {
+        textAlign: 'center',
+        marginTop: 40,
+        fontSize: 16,
+        color: '#999',
     },
     menuDropdown: {
-        position: 'absolute',
-        right: 0,
-        top: 30,
-        backgroundColor: 'white',
+        marginTop: 8,
+        backgroundColor: '#f8f8f8',
         borderRadius: 8,
-        width: 120,
-        elevation: 5, // Shadow for Android
-        shadowColor: '#000', // Shadow for iOS
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.2,
-        shadowRadius: 4,
-        zIndex: 1000, // Make sure it sits on top
-        borderWidth: 1,
-        borderColor: '#f0f0f0',
+        overflow: 'hidden',
     },
     menuItem: {
         paddingVertical: 12,
         paddingHorizontal: 15,
     },
     menuText: {
-        fontSize: 16,
+        fontSize: 14,
         color: '#333',
     },
 });

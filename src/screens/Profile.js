@@ -12,6 +12,7 @@ import { useDispatch } from 'react-redux';
 import { logout } from '../redux/actions/authActions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
+import BASE_URL from '../constant/Url';
 
 const Profile = () => {
   const dispatch = useDispatch();
@@ -27,7 +28,7 @@ const Profile = () => {
     try {
       const token = await AsyncStorage.getItem('token');
 
-      const response = await fetch('https://helo.thynxai.cloud/user/profile', {
+      const response = await fetch(`${BASE_URL}user/profile`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
@@ -112,7 +113,7 @@ const Profile = () => {
           <MenuItem
             iconSource={require('../assets/managelocation.png')}
             label="Manage Address"
-          onPress={() => navigation.navigate('manage_adress')}
+            onPress={() => navigation.navigate('manage_adress')}
           />
           <MenuItem
             iconSource={require('../assets/notification5.png')}

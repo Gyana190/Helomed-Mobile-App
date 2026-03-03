@@ -8,7 +8,12 @@ import BestPics from '../screens/BestPics';
 import DiabeticEssential from '../screens/DiabeticEssential';
 import HelthArticles from '../screens/HelthArticles';
 import MedicinesSupplements from '../screens/MedicineSupplements';
-import ManageAddress from '../screens/ManageAdderes'
+import ManageAddress from '../screens/ManageAdderes';
+import PaymentMethod from '../screens/PaymentMethod';
+import OrderConfirm from '../screens/OrderConfirm';
+import HomeSearch from '../screens/HomeSearch';
+import OrderDetails from '../screens/OrderDetails';
+import Wishlist from '../screens/Wishlist';
 
 const Stack = createStackNavigator();
 
@@ -24,6 +29,11 @@ const AuthStack = () => {
       <Stack.Screen name='Helth_Articles' component={HelthArticles}/>
       <Stack.Screen name='medicine_category' component={MedicinesSupplements}/>
       <Stack.Screen name='manage_adress' component={ManageAddress}/>
+      <Stack.Screen name='payment_method' component={PaymentMethod}/>
+      <Stack.Screen name='order_placed' component={OrderConfirm}/>
+      <Stack.Screen name='Search_Page' component={HomeSearch}/>
+      <Stack.Screen name='order_details' component={OrderDetails}/>
+      <Stack.Screen name='Wishlist' component={Wishlist}/>
       {/* Add more screens for logged-in users here */}
       {/* <Stack.Screen name="ProductDetails" component={ProductDetails} /> */}
     </Stack.Navigator>

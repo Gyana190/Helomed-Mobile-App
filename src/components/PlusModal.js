@@ -1,12 +1,12 @@
 import { View, Text } from 'react-native'
 import React from 'react'
 
-const Wallet = () => {
+const PlusModal = () => {
   return (
     <View>
-      <Text>Wallet</Text>
+      <Text>PlusModal</Text>
     </View>
   )
 }
 
-export default Wallet
+export default PlusModal

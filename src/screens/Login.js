@@ -15,6 +15,7 @@ import axios from 'axios';
 import BASE_URL from '../constant/Url';
 import Ai_loader from '../components/Ai_loader';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import AppToast from '../components/AppTost';
 
 const { width, height } = Dimensions.get('window');
 
@@ -22,20 +23,49 @@ const Login = ({ navigation }) => {
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const otpSentRef = useRef(false);
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastType, setToastType] = useState('success');
+  const [toastTitle, setToastTitle] = useState('');
+  const [toastMessage, setToastMessage] = useState('');
 
-  const sendOtp = async numeric => {
+
+  const showToast = (type, title, message) => {
+    setToastType(type);
+    setToastTitle(title);
+    setToastMessage(message);
+    setToastVisible(true);
+  };
+
+  const sendOtp = async (numeric) => {
     setLoading(true);
+
     try {
       const response = await axios.post(
         `${BASE_URL}user/send-otp`,
         { phone: numeric },
         { headers: { 'Content-Type': 'application/json' } },
       );
-      console.log('DEBUG OTP:', response.data.data.otp);
-      otpSentRef.current = false;
-      navigation.navigate('Loginverification', { phone: numeric });
-    } catch {
-      Alert.alert('Error', 'Enter a valid phone number ');
+
+      console.log('FULL RESPONSE:', response.data);
+
+      if (response?.data?.success === true) {
+        // Show toast first
+        showToast('success', 'OTP Sent', 'OTP has been sent successfully!');
+
+        // Navigate after toast disappears
+        const navigateAfterToast = () => {
+          setToastVisible(false); // hide the toast
+          navigation.navigate('Loginverification', { phone: numeric });
+        };
+
+        // Override onHide temporarily
+        setTimeout(navigateAfterToast, 1500); // match AppToast hide duration
+
+      } else {
+        showToast('error', 'Invalid Number', 'Enter a valid phone number');
+      }
+    } catch (error) {
+      showToast('error', 'Invalid Number', 'Enter a valid phone number');
     } finally {
       setLoading(false);
     }
@@ -45,7 +75,7 @@ const Login = ({ navigation }) => {
     const numeric = text.replace(/[^0-9]/g, '');
     setPhone(numeric);
 
-    if (numeric.length === 10 && !otpSentRef.current && !loading) {
+    if (numeric.length === 10 && !loading) {
       sendOtp(numeric);
     }
   };
@@ -120,6 +150,13 @@ const Login = ({ navigation }) => {
           </View>
         </View>
       </KeyboardAwareScrollView>
+      <AppToast
+        visible={toastVisible}
+        type={toastType}
+        title={toastTitle}
+        message={toastMessage}
+        onHide={() => setToastVisible(false)}
+      />
     </>
   );
 };

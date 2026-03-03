@@ -6,7 +6,7 @@ import Appnavigator from './src/navigation/AppNavigator';
 const App = () => {
   return (
     <Provider store={store}>
-      <Appnavigator />
+      <Appnavigator/>
     </Provider>
   );
 };

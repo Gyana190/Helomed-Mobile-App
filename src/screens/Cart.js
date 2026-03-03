@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,51 +9,207 @@ import {
   ScrollView,
   Animated,
   Dimensions,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import BASE_URL from '../constant/Url';
+import { useFocusEffect } from '@react-navigation/native';
 
 const { height } = Dimensions.get('window');
-
-const CART_ITEMS = [
-  {
-    id: '1',
-    name: 'Nestle Cerelac (Wheat)',
-    weight: '500 gm',
-    price: 1020,
-    mrp: 1080,
-    save: 60,
-    image: require('../assets/cerelac.png'),
-  },
-  {
-    id: '2',
-    name: 'Nestle Cerelac (Ragi Apple)',
-    weight: '01 kg',
-    price: 2000,
-    mrp: 2030,
-    save: 30,
-    image: require('../assets/p1.png'),
-  },
-  {
-    id: '3',
-    name: 'Dettol Handwash',
-    weight: '200 ml',
-    price: 200,
-    mrp: 254,
-    save: 54,
-    image: require('../assets/p3.png'),
-  },
-];
 
 const Cart = ({ navigation }) => {
   const [showBill, setShowBill] = useState(false);
   const slideAnim = useRef(new Animated.Value(0)).current;
-const [cartItems, setCartItems] = useState([]);
+  const [cartItems, setCartItems] = useState([]);
+  const [selectedAddress, setSelectedAddress] = useState(null);
+  const [cartSummary, setCartSummary] = useState(null);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  /* ✅ SYNC STATIC DATA ON MOUNT */
-  useEffect(() => {
-    setCartItems(CART_ITEMS);
-  }, []);
+  /* ================= FETCH CART ================= */
+  const fetchCart = async () => {
+    try {
+      setLoading(true);
+      const token = await AsyncStorage.getItem('token');
 
+      const response = await axios.get(
+        `${BASE_URL}user-cart/cart`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      const itemsByRetailer = response.data?.data?.items_by_retailer || {};
+
+      const flatItems = Object.values(itemsByRetailer)
+        .flat()
+        .map(item => ({
+          id: String(item.id),
+          name: item.product?.product_name || '',
+          weight: item.product?.pack_size || '',
+          price: item.price || 0,
+          mrp: item.product?.mrp || 0,
+          save:
+            (item.product?.mrp || 0) - (item.price || 0),
+          quantity: item.quantity || 1,
+          image: item.product?.product_image
+            ? { uri: item.product.product_image }
+            : require('../assets/noimage.png'),
+        }));
+
+      setCartItems(flatItems);
+    } catch (error) {
+      console.log('Cart Fetch Error:', error.response?.data || error.message);
+    } finally {
+      setLoading(false);  // 👈 stop loading
+    }
+  };
+
+  /* ================= UPDATE QUANTITY ================= */
+  const updateQuantity = async (id, type) => {
+    try {
+      setUpdatingId(id);
+
+      const token = await AsyncStorage.getItem('token');
+
+      const response = await axios.put(
+        `${BASE_URL}user-cart/cart/item/${id}/${type === 'inc' ? 'increment' : 'decrement'}`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      const updatedItem = response.data.data;
+
+      setCartItems(prev =>
+        prev.map(item =>
+          item.id === updatedItem.cart_item_id.toString()
+            ? { ...item, quantity: updatedItem.quantity }
+            : item
+        )
+      );
+
+      await fetchSummary();
+    } catch (error) {
+      console.log(
+        'Quantity Update Error:',
+        error.response?.data || error.message
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+
+  const fetchSummary = async () => {
+    try {
+      setLoading(true);
+
+      const token = await AsyncStorage.getItem('token');
+
+      // Get manually selected address
+      const storedAddress = await AsyncStorage.getItem('selected_address');
+      const parsedAddress = storedAddress ? JSON.parse(storedAddress) : null;
+
+      const response = await axios.get(
+        `${BASE_URL}order/checkout/summary`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          params: {
+            address_id: parsedAddress?.id || undefined,
+          },
+        }
+      );
+
+      const data = response.data?.data;
+
+      /* ================= ADDRESS ================= */
+
+      const finalAddress = parsedAddress || data?.address || null;
+      setSelectedAddress(finalAddress);
+
+      /* ================= CART ITEMS ================= */
+
+      const itemsByRetailer = data?.cart?.items_by_retailer || {};
+
+      const flatItems = Object.values(itemsByRetailer)
+        .flatMap(retailerBlock =>
+          (retailerBlock.items || []).map(item => ({
+            id: String(item.id),
+            name: item.product?.product_name || '',
+            weight: item.product?.pack_size || '',
+            price: item.price || 0,
+            mrp: item.product?.mrp || 0,
+            save: (item.product?.mrp || 0) - (item.price || 0),
+            quantity: item.quantity || 1,
+            retailerId: item.product?.retailer_id || null,
+            image: item.product?.product_image
+              ? { uri: item.product.product_image }
+              : require('../assets/noimage.png'),
+          }))
+        );
+
+      setCartItems(flatItems);
+
+      /* ================= TOTALS ================= */
+
+      const totals = data?.totals;
+      const paymentModes = data?.payment_modes;
+
+      const codMode = paymentModes?.find(mode => mode.mode === 1);
+      const codMethod = codMode?.methods?.find(method => method.method === 1);
+
+      setCartSummary({
+        subtotal: totals?.subtotal || 0,
+        totalMRP: totals?.total_mrp || 0,
+        taxesAndFee: totals?.taxes_and_fee || 0,
+        deliveryFee: totals?.total_delivery_fee || 0,
+        discount: totals?.discount || 0,
+        cashHandlingFee: codMethod?.cash_handling_fee || 0,
+        grandTotal: totals?.total_amount || 0,
+        estimatedPayable: totals?.estimated_payable || 0,
+      });
+
+    } catch (error) {
+      console.log(
+        'Checkout Summary Error:',
+        error.response?.data || error.message
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchCart();
+      fetchSummary();
+    }, [])
+  );
+
+  /* ================= REMOVE ITEM ================= */
+  const removeItem = async (id) => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      await axios.delete(
+        `${BASE_URL}user-cart/cart/item/${id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      await fetchSummary();
+
+
+    } catch (error) {
+      console.log('Remove Error:', error.response?.data || error.message);
+    }
+  };
+
+  /* ================= BILL ANIMATION ================= */
   useEffect(() => {
     Animated.timing(slideAnim, {
       toValue: showBill ? 1 : 0,
@@ -67,6 +223,15 @@ const [cartItems, setCartItems] = useState([]);
     outputRange: [height, 0],
   });
 
+  if (loading) {
+    return (
+      <View style={styles.emptyContainer}>
+        <ActivityIndicator size="large" color="#1f6fae" />
+      </View>
+    );
+  }
+
+  /* ================= EMPTY STATE ================= */
   if (cartItems.length === 0) {
     return (
       <View style={styles.emptyContainer}>
@@ -75,12 +240,10 @@ const [cartItems, setCartItems] = useState([]);
           style={styles.emptyImage}
           resizeMode="contain"
         />
-
         <Text style={styles.emptyTitle}>Your cart looks empty</Text>
         <Text style={styles.emptySubtitle}>
           Add item to your cart to proceed
         </Text>
-
         <TouchableOpacity
           style={styles.shopBtn}
           onPress={() => navigation.goBack()}
@@ -91,17 +254,20 @@ const [cartItems, setCartItems] = useState([]);
     );
   }
 
+  /* ================= RENDER ITEM ================= */
   const renderItem = ({ item }) => (
     <View style={styles.itemRow}>
       <Image source={item.image} style={styles.productImg} />
-
       <View style={styles.itemInfo}>
         <View style={styles.rowBetween}>
           <Text style={styles.itemName} numberOfLines={2}>
             {item.name}
           </Text>
-          <TouchableOpacity>
-            <Text style={styles.close}>×</Text>
+          <TouchableOpacity onPress={() => removeItem(item.id)}>
+            <Image
+              source={require('../assets/deletecart.png')}
+              style={styles.deleteIcon} resizeMode='contain'
+            />
           </TouchableOpacity>
         </View>
 
@@ -115,14 +281,27 @@ const [cartItems, setCartItems] = useState([]);
             </View>
 
             <View style={styles.saveBox}>
-              <Text style={styles.saveText}>You Save ₹ {item.save}</Text>
+              <Text style={styles.saveText}>
+                You Save ₹ {item.save * item.quantity}
+              </Text>
             </View>
           </View>
 
           <View style={styles.qtyBox}>
-            <Text style={styles.qtyBtn}>−</Text>
-            <Text style={styles.qty}>1</Text>
-            <Text style={styles.qtyBtn}>+</Text>
+            <TouchableOpacity
+              disabled={updatingId === item.id || item.quantity <= 1}
+              onPress={() => updateQuantity(item.id, 'dec')}
+            >
+              <Text style={styles.qtyBtn}>−</Text>
+            </TouchableOpacity>
+            <Text style={styles.qty}>{item.quantity}</Text>
+
+            <TouchableOpacity
+              disabled={updatingId === item.id}
+              onPress={() => updateQuantity(item.id, 'inc')}
+            >
+              <Text style={styles.qtyBtn}>+</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </View>
@@ -130,121 +309,211 @@ const [cartItems, setCartItems] = useState([]);
   );
 
   return (
-    <SafeAreaView style={{flex:1}}>
-    <ScrollView style={{ flex: 1, backgroundColor: '#fff' }}>
-      {/* HEADER */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Image
-            source={require('../assets/back.png')}
-            style={styles.backIcon}
-          />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>My Cart</Text>
-      </View>
+    <SafeAreaView style={{ flex: 1 }}>
+      <View style={{ flex: 1, backgroundColor: '#fff' }}>
 
-      <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: 200 }}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>
-            Order Items ({cartItems.length})
-          </Text>
+        {/* SCROLLABLE CONTENT */}
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: 200 }}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* HEADER */}
+          <View style={styles.header}>
+            <TouchableOpacity onPress={() => navigation.goBack()}>
+              <Image
+                source={require('../assets/back.png')}
+                style={styles.backIcon}
+              />
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>My Cart</Text>
+          </View>
 
-          <FlatList
-            data={cartItems}
-            keyExtractor={item => item.id}
-            renderItem={renderItem}
-            scrollEnabled={false}
-          />
-        </View>
+          <View style={{ padding: 16 }}>
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>
+                Order Items ({cartItems.length})
+              </Text>
 
-        <TouchableOpacity style={styles.addMore}>
-          <Text style={styles.addMoreText}>Add more medicines</Text>
-          <Image source={require('../assets/plus.png')} style={styles.plus} />
-        </TouchableOpacity>
+              <FlatList
+                data={cartItems}
+                keyExtractor={item => item.id}
+                renderItem={renderItem}
+                scrollEnabled={false}
+              />
+            </View>
 
-        <View style={styles.uploadCard}>
-          <View style={styles.uploadLeft}>
-            <Image source={require('../assets/rx.png')} style={styles.rxIcon} />
-            <View>
-              <Text style={styles.uploadTitle}>Upload your prescription</Text>
-              <Text style={styles.uploadSub}>to place your order</Text>
+            <TouchableOpacity style={styles.addMore}>
+              <Text style={styles.addMoreText}>Add more medicines</Text>
+              <Image source={require('../assets/plus.png')} style={styles.plus} />
+            </TouchableOpacity>
+
+            <View style={styles.uploadCard}>
+              <View style={styles.uploadLeft}>
+                <Image source={require('../assets/rx.png')} style={styles.rxIcon} />
+                <View>
+                  <Text style={styles.uploadTitle}>Upload your prescription</Text>
+                  <Text style={styles.uploadSub}>to place your order</Text>
+                </View>
+              </View>
+
+              <TouchableOpacity style={styles.uploadBtn}>
+                <Image
+                  source={require('../assets/upload.png')}
+                  style={styles.uploadIcon}
+                />
+                <Text style={styles.uploadBtnText}>Upload</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
-          <TouchableOpacity style={styles.uploadBtn}>
-            <Image
-              source={require('../assets/upload.png')}
-              style={styles.uploadIcon}
-            />
-            <Text style={styles.uploadBtnText}>Upload</Text>
+          {selectedAddress && (
+            <View style={styles.selectedAddressCard}>
+              <View style={{ flex: 1 }}>
+
+                {/* Top Row */}
+                <View style={styles.addressHeaderRow}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View style={styles.deliverTag}>
+                      <Text style={styles.deliverTagText}>Deliver to</Text>
+                    </View>
+
+                    <Text style={styles.addressType}>
+                      {selectedAddress.address_type}
+                    </Text>
+                  </View>
+
+                  {/* 🔵 CHANGE BUTTON */}
+                  <TouchableOpacity
+                    onPress={() =>
+                      navigation.navigate('manage_adress', {
+                        selectionMode: true,
+                      })
+                    }
+                  >
+                    <Text style={styles.changeText}>Change</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Address Details */}
+                <Text style={styles.addressText}>
+                  {selectedAddress.full_address}
+                </Text>
+
+                {selectedAddress.landmark && (
+                  <Text style={styles.addressText}>
+                    Landmark: {selectedAddress.landmark}
+                  </Text>
+                )}
+              </View>
+            </View>
+          )}
+        </ScrollView>
+
+        {/* FIXED BOTTOM BAR (NOW OUTSIDE SCROLL) */}
+        <View style={styles.bottomBar}>
+
+          {/* LEFT SIDE */}
+          <View style={{ justifyContent: 'center' }}>
+            <Text style={styles.total}>Total Amount</Text>
+            <Text style={[styles.total, { marginTop: 2 }]}>
+              ₹{cartSummary?.grandTotal || 0}
+            </Text>
+
+            <TouchableOpacity onPress={() => setShowBill(!showBill)}>
+              <Text style={styles.viewBill}>View Bill</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* RIGHT SIDE BUTTON */}
+          <TouchableOpacity
+            style={styles.deliveryBtn}
+            onPress={() => {
+              navigation.navigate('payment_method', {
+                selectedAddress: selectedAddress,
+                cartSummary: cartSummary,
+              });
+            }}
+          >
+            <Text style={styles.deliveryText}>
+              Select Payment Method
+            </Text>
           </TouchableOpacity>
-        </View>
-      </ScrollView>
 
-      {/* FIXED BOTTOM BAR */}
-      <View style={styles.bottomBar}>
-        <View>
-          <Text style={styles.total}>₹ 3220.00</Text>
-          <TouchableOpacity onPress={() => setShowBill(!showBill)}>
-            <Text style={styles.viewBill}>View Bill</Text>
-          </TouchableOpacity>
         </View>
 
-        <TouchableOpacity style={styles.deliveryBtn}>
-          <Text style={styles.deliveryText}>Add delivery details</Text>
-        </TouchableOpacity>
-      </View>
+        {/* BILL SHEET (OUTSIDE SCROLL) */}
+        <Animated.View
+          style={[styles.billSheet, { transform: [{ translateY }] }]}
+        >
+          <View style={styles.billHeader}>
+            <Text style={styles.billTitle}>Payment Details</Text>
+            <TouchableOpacity onPress={() => setShowBill(false)}>
+              <Image
+                source={require('../assets/close.png')}
+                style={styles.billClose}
+              />
+            </TouchableOpacity>
+          </View>
 
-      {/* OVERLAY */}
-      {showBill && (
-        <Animated.View style={[styles.overlay, { opacity: slideAnim }]} />
-      )}
+          <View style={styles.billRow}>
+            <Text style={styles.billLabel}>Item Total</Text>
+            <Text style={styles.billValue}>
+              ₹ {cartSummary?.subtotal || 0}
+            </Text>
+          </View>
 
-      {/* SLIDING BILL */}
-      <Animated.View style={[styles.billSheet,{transform: [{ translateY }],},]}>
-        <View style={styles.billHeader}>
-          <Text style={styles.billTitle}>Payment Details</Text>
-          <TouchableOpacity onPress={() => setShowBill(false)}>
-            <Image
-              source={require('../assets/close.png')}
-              style={styles.billClose}
-            />
-          </TouchableOpacity>
-        </View>
-        <View style={styles.billRow}>
-          <Text style={styles.billLabel}>Item total</Text>
-          <Text style={styles.billValue}>₹ 3220</Text>
-        </View>
-        <View style={styles.billRow}>
-          <Text style={styles.billLabel}>MRP</Text>
-          <Text style={styles.billValue}>₹ 3500</Text>
-        </View>
-        <View style={styles.billRow}>
-          <Text style={styles.billLabel}>Delivery charges</Text>
-          <Text style={styles.billValue}>₹ 0</Text>
-        </View>
-        <View style={styles.billRow}>
-          <Text style={styles.billLabel}>Taxes and Fee</Text>
-          <Text style={styles.billValue}>₹ 0</Text>
-        </View>
-        <View style={styles.billRow}>
-          <Text style={styles.billLabel}>Discount (15%)</Text>
-          <Text style={[styles.billValue, { color: '#2e7d32' }]}>- ₹ 525</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.billRow}>
-          <Text style={[styles.billLabel, { fontWeight: 'bold' }]}>
-            Total Amount
-          </Text>
-          <Text style={[styles.billValue, { fontWeight: 'bold' }]}>₹ 3220</Text>
-        </View>
-        <Text style={styles.estimated}>Estimated Payable: ₹ 710</Text>
-      </Animated.View>
-    </ScrollView>
-    </SafeAreaView>
+          <View style={styles.billRow}>
+            <Text style={styles.billLabel}>Total MRP</Text>
+            <Text style={styles.billValue}>
+              ₹ {cartSummary?.totalMRP || 0}
+            </Text>
+          </View>
+
+          <View style={styles.billRow}>
+            <Text style={styles.billLabel}>Delivery Charges</Text>
+            <Text style={styles.billValue}>
+              ₹ {cartSummary?.deliveryFee || 0}
+            </Text>
+          </View>
+
+          <View style={styles.billRow}>
+            <Text style={styles.billLabel}>Taxes & Fee</Text>
+            <Text style={styles.billValue}>
+              ₹ {cartSummary?.taxesAndFee || 0}
+            </Text>
+          </View>
+
+          <View style={styles.billRow}>
+            <Text style={styles.billLabel}>Discount</Text>
+            <Text style={[styles.billValue, { color: '#2e7d32' }]}>
+              - ₹ {cartSummary?.discount || 0}
+            </Text>
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.billRow}>
+            <Text style={[styles.billLabel, { fontWeight: 'bold' }]}>
+              Total Amount
+            </Text>
+            <Text style={[styles.billValue, { fontWeight: 'bold' }]}>
+              ₹ {cartSummary?.grandTotal || 0}
+            </Text>
+          </View>
+          <View style={styles.divider} />
+
+          {/* Estimated Payable */}
+          <View style={styles.billRow}>
+            <Text style={[styles.billLabel, { fontWeight: 'bold' }]}>
+              Estimated Payable
+            </Text>
+            <Text style={[styles.billValue, { fontWeight: 'bold' }]}>
+              ₹ {cartSummary?.estimatedPayable || 0}
+            </Text>
+          </View>
+        </Animated.View>
+      </View >
+    </SafeAreaView >
   );
 };
 
@@ -261,16 +530,14 @@ const styles = StyleSheet.create({
   },
   backIcon: { width: 20, height: 20 },
   headerTitle: { fontSize: 16, fontWeight: 'bold', marginLeft: 16 },
-
   card: {
-    marginTop: 40,
+    marginTop: 10,
     borderWidth: 1,
     borderColor: '#dbeafe',
     borderRadius: 12,
     padding: 12,
   },
   sectionTitle: { fontWeight: 'bold', marginBottom: 8 },
-
   itemRow: {
     flexDirection: 'row',
     paddingVertical: 12,
@@ -280,13 +547,11 @@ const styles = StyleSheet.create({
   productImg: { width: 60, height: 60, resizeMode: 'contain' },
   itemInfo: { flex: 1, marginLeft: 10 },
   itemName: { fontWeight: '600' },
-  close: { fontSize: 18, color: '#999' },
+  deleteIcon: { width: 12, height: 12, },
   weight: { fontSize: 12, color: '#777', marginVertical: 4 },
-
   priceRow: { flexDirection: 'row' },
   price: { fontWeight: 'bold', marginRight: 6 },
   mrp: { textDecorationLine: 'line-through', color: '#aaa', fontSize: 12 },
-
   saveBox: {
     backgroundColor: '#e8f5e9',
     paddingHorizontal: 6,
@@ -294,7 +559,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   saveText: { color: '#2e7d32', fontSize: 11 },
-
   qtyBox: {
     flexDirection: 'row',
     backgroundColor: '#1f6fae',
@@ -303,14 +567,12 @@ const styles = StyleSheet.create({
   },
   qtyBtn: { color: '#fff', width: 20, textAlign: 'center' },
   qty: { color: '#fff', fontWeight: 'bold' },
-
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between' },
   rowBetweenAlignEnd: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
   },
-
   addMore: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -318,7 +580,6 @@ const styles = StyleSheet.create({
   },
   addMoreText: { color: '#2563eb', fontWeight: '600' },
   plus: { width: 24, height: 24 },
-
   uploadCard: {
     backgroundColor: '#C9DBEE',
     flexDirection: 'row',
@@ -334,7 +595,6 @@ const styles = StyleSheet.create({
   rxIcon: { width: 24, height: 24, marginRight: 10 },
   uploadTitle: { fontSize: 13, fontWeight: '600' },
   uploadSub: { fontSize: 12, color: '#777' },
-
   uploadBtn: {
     flexDirection: 'row',
     borderWidth: 1,
@@ -353,13 +613,13 @@ const styles = StyleSheet.create({
   bottomBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     padding: 20,
     borderTopWidth: 1,
     borderTopColor: '#1f6fae',
   },
   total: { fontWeight: 'bold', fontSize: 16 },
   viewBill: { fontSize: 12, color: '#2563eb', marginTop: 4 },
-
   deliveryBtn: {
     backgroundColor: '#1f6fae',
     paddingHorizontal: 20,
@@ -367,7 +627,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   deliveryText: { color: '#fff', fontWeight: 'bold' },
-
   overlay: {
     position: 'absolute',
     top: 0,
@@ -376,7 +635,6 @@ const styles = StyleSheet.create({
     right: 0,
     backgroundColor: 'rgba(0,0,0,0.25)',
   },
-
   billSheet: {
     position: 'absolute',
     bottom: 2,
@@ -388,7 +646,6 @@ const styles = StyleSheet.create({
     padding: 16,
     zIndex: 20,
   },
-
   billRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -398,7 +655,6 @@ const styles = StyleSheet.create({
   billValue: { fontSize: 12, fontWeight: '600' },
   divider: { height: 1, backgroundColor: '#ddd', marginVertical: 6 },
   estimated: { fontWeight: 'bold', color: '#1f6fae', marginTop: 6 },
-
   billHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -444,5 +700,46 @@ const styles = StyleSheet.create({
   shopBtnText: {
     color: '#fff',
     fontWeight: 'bold',
+  },
+  selectedAddressCard: {
+    margin: 1,
+    padding: 12,
+    borderRadius: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  deliverTag: {
+    backgroundColor: '#2c7da0',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginRight: 6,
+  },
+  deliverTagText: {
+    color: '#fff',
+    fontSize: 10,
+  },
+  addressType: {
+    fontWeight: 'bold',
+  },
+  addressText: {
+    fontSize: 12,
+    color: '#555',
+    marginTop: 4,
+  },
+  phoneText: {
+    fontSize: 12,
+    color: '#555',
+    marginTop: 2,
+  },
+  changeText: {
+    color: '#2563eb',
+    fontWeight: '300',
+    textDecorationLine: 'underline',
+  },
+  addressHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
 });

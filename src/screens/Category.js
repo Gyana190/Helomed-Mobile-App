@@ -7,7 +7,10 @@ import {
   ScrollView,
   ImageBackground,
 } from 'react-native';
-import React from 'react';
+import React, { useState, useEffect }  from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import axios from 'axios';
+import BASE_URL from '../constant/Url';
 
 const DIABETIC_ESSENTIALS = [
   {
@@ -110,7 +113,56 @@ const CATEGORYDATA = [
   },
 ];
 
-const Category = () => {
+
+
+
+const Category = ({ navigation }) => {
+  const [categories, setCategories] = useState([]);
+  const [activeCategory, setActiveCategory] = useState(null);
+
+  const fetchCategories = async () => {
+  console.log("HYYYY");
+  try {
+    const token = await AsyncStorage.getItem('token');
+
+    if (!token) {
+      console.log('❌ No token found');
+      return;
+    }
+
+    const response = await axios.get(`${BASE_URL}product-category/`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+
+    });
+
+    // ✅ CONSOLE CATEGORY ARRAY
+    console.log("✅ CATEGORY DATA:", response.data?.data);
+    const data = response.data?.data || [];
+
+    const formatted = data.map(item => ({
+      id: item.id,
+      title: item.name,
+      image: {
+        uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.icon_url}`,
+      },
+    }));
+
+    setCategories(formatted);
+  } catch (error) {
+    console.log(
+      '❌ Category fetch error:',
+      error.response?.data || error.message,
+    );
+  }
+};
+
+
+useEffect(() => {
+  fetchCategories();
+}, []);
+
   return (
     <ScrollView style={styles.container}>
       {/* Header */}
@@ -131,13 +183,29 @@ const Category = () => {
         </View>
 
         <View style={styles.categoryGrid}>
-          {CATEGORYDATA.map(item => (
+          {categories.map(item => (
             <TouchableOpacity
               key={item.id}
               activeOpacity={0.8}
-              style={styles.categoryCard}
+              style={[
+                styles.categoryCard,
+                activeCategory == item.id && styles.activeCategoryCard,
+              ]}
+              onPress={() => {
+                setActiveCategory(item.id);
+
+                navigation.navigate('medicine_category', {
+                  categoryId: item.id,
+                  title: item.title,
+                  categories: categories, // 🔥 pass dynamic categories
+                });
+              }}
             >
-              <Image source={item.image} style={styles.categoryImage} />
+              <Image
+                source={item.image}
+                style={styles.categoryImage}
+                resizeMode="contain"
+              />
               <Text style={styles.categoryText}>{item.title}</Text>
             </TouchableOpacity>
           ))}
@@ -449,7 +517,7 @@ const styles = StyleSheet.create({
     height: 42,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop:-12,
+    marginTop: -12,
   },
 
   discountTextTop: {

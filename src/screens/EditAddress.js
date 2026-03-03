@@ -15,10 +15,19 @@ import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import Geolocation from '@react-native-community/geolocation';
 import { GooglePlacesAutocomplete } from 'react-native-google-places-autocomplete';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import axios from 'axios';
+import { useRoute, useNavigation } from '@react-navigation/native';
+import BASE_URL from '../constant/Url';
+
 
 const GOOGLE_API_KEY = 'AIzaSyDpyclQV4dQAs4q2UcfnmZ2lwzXPmIVe7E';
 
 const EditAddress = ({ onSave, onClose }) => {
+  const route = useRoute();
+  const { address_id } = route.params || {};
+  const navigation = useNavigation();
+
   const [location, setLocation] = useState({
     latitude: 20.2961,
     longitude: 85.8245,
@@ -29,7 +38,10 @@ const EditAddress = ({ onSave, onClose }) => {
   const [houseNumber, setHouseNumber] = useState('');
   const [landmark, setLandmark] = useState('');
   const [pincode, setPincode] = useState('');
-  const [saveAs] = useState('Store');
+  const [saveAs, setSaveAs] = useState('Store');
+  const [phone, setPhone] = useState(route.params?.phone || '');
+
+
 
   const mapRef = useRef(null);
   const autocompleteRef = useRef(null);
@@ -127,21 +139,69 @@ const EditAddress = ({ onSave, onClose }) => {
   };
 
   // ---------------- SAVE ADDRESS ----------------
-  const handleSave = () => {
-    const payload = {
-      latitude: location.latitude,
-      longitude: location.longitude,
-      address,
-      pincode,
-      house_number: houseNumber,
-      landmark,
-      saveAs,
-    };
-    console.log('Saved Address:', payload);
-    Alert.alert('Address Saved!', JSON.stringify(payload, null, 2));
-    onSave(payload); // existing
-    onClose();
+ const handleSave = async () => {
+
+  const data = {
+    full_address: address, 
+    latitude: location.latitude,
+    longitude: location.longitude,
+    house_number: houseNumber,
+    landmark,
+    pincode,
+    address_type: saveAs,
+    phone,
   };
+
+  console.log('Sending Data:', data);
+  // 🔥 If used inside Signup (onSave exists)
+  if (onSave) {
+    onSave(data);
+    onClose && onClose();
+    return;
+  }
+
+  // 🔥 Otherwise normal logged-in flow
+  try {
+    const token = await AsyncStorage.getItem('token');
+
+    if (!token) {
+      Alert.alert('Error', 'User not authenticated');
+      return;
+    }
+
+    let response;
+
+    if (address_id) {
+      response = await axios.put(
+        `${BASE_URL}user-address/address/${address_id}`,
+        data,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      Alert.alert('Success', 'Address updated successfully!');
+    } else {
+      response = await axios.post(
+        `${BASE_URL}user-address/address`,
+        data,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      Alert.alert('Success', 'Address added successfully!');
+    }
+
+    navigation.goBack();
+
+  } catch (error) {
+    console.log('Address Save Error:', error.response?.data || error.message);
+    Alert.alert('Error', 'Something went wrong');
+  }
+};
 
   return (
     <SafeAreaView style={{ flex: 1 }}>
@@ -293,9 +353,25 @@ const EditAddress = ({ onSave, onClose }) => {
 
         <Text style={{ marginTop: 10, fontWeight: '500' }}>Save as</Text>
         <View style={styles.saveAsContainer}>
-          <View style={styles.outlineStoreBtn}>
-            <Text style={styles.outlineStoreText}>Store</Text>
-          </View>
+          {['Home', 'Office', 'Others'].map(option => (
+            <TouchableOpacity
+              key={option}
+              style={[
+                styles.saveAsBtn,
+                saveAs === option && styles.activeSaveAsBtn,
+              ]}
+              onPress={() => setSaveAs(option)}
+            >
+              <Text
+                style={[
+                  styles.saveAsText,
+                  saveAs === option && styles.activeSaveAsText,
+                ]}
+              >
+                {option}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </View>
         <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
           <Text style={styles.saveBtnText}>Save address</Text>
@@ -374,5 +450,30 @@ const styles = StyleSheet.create({
     color: '#0B2E8C',
     fontSize: 13,
     fontWeight: '500',
+  },
+  saveAsBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#C9D7F7',
+    borderRadius: 8,
+    paddingVertical: 10,
+    marginHorizontal: 5,
+    alignItems: 'center',
+    backgroundColor: '#fff',
+  },
+
+  saveAsText: {
+    color: '#0B2E8C',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+
+  activeSaveAsBtn: {
+    backgroundColor: '#0B2E8C',
+    borderColor: '#0B2E8C',
+  },
+
+  activeSaveAsText: {
+    color: '#fff',
   },
 });
