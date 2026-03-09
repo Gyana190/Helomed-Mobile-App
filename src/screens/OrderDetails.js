@@ -89,18 +89,21 @@ const OrderDetails = () => {
   const route = useRoute();
 
   const order = route.params?.order;
-  const updateOrderStatus = route.params?.updateOrderStatus; 
+  const updateOrderStatus = route.params?.updateOrderStatus;
   const orderItems = order?.items || [];
 
+  const retailer = order?.retailer || {};
+
   const canCancel =
-    order?.order_status === ORDER_STATUS.PLACED ||
-    order?.order_status === ORDER_STATUS.ACCEPTED;
+    order?.order_status < ORDER_STATUS.OUT_FOR_DELIVERY &&
+    order?.order_status !== ORDER_STATUS.CANCELLED &&
+    order?.order_status !== ORDER_STATUS.REJECTED;
 
   const handleCancel = () => {
     Alert.alert(
       'Cancel Order',
       'Are you sure you want to cancel this order?',
-     [
+      [
         { text: 'No', style: 'cancel' },
         {
           text: 'Yes',
@@ -120,7 +123,7 @@ const OrderDetails = () => {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: '#fff' }}>
-      
+
       {/* HEADER */}
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
@@ -141,6 +144,55 @@ const OrderDetails = () => {
         {orderItems.map((item) => (
           <Recentorder key={item.id} item={item} />
         ))}
+      </View>
+
+      {/* ABOUT PHARMACY STORE */}
+      <View style={styles.vendorWrapper}>
+        <Text style={styles.vendorTitle}>About Pharmacy store</Text>
+
+        <View style={styles.vendorCard}>
+
+          <View style={styles.vendorTop}>
+
+            <View style={styles.vendorAvatar}>
+              <Image
+                source={require('../assets/user.png')}
+                style={{ width: 28, height: 28, tintColor: '#fff' }}
+              />
+            </View>
+
+            <View style={{ marginLeft: 12, flex: 1 }}>
+              <Text style={styles.vendorName}>  {retailer?.shop_name || 'Vendor'}</Text>
+
+              <View style={styles.vendorRow}>
+                <Image
+                  source={require('../assets/email.png')}
+                  style={styles.vendorIcon}
+                />
+                <Text style={styles.vendorText}> {retailer?.email || 'No email'}</Text>
+              </View>
+
+              <View style={styles.vendorRow}>
+                <Image
+                  source={require('../assets/location.png')}
+                  style={styles.vendorIcon}
+                />
+                <Text style={styles.vendorText}>
+                  {retailer?.full_address || 'No address'}
+                </Text>
+              </View>
+            </View>
+
+          </View>
+
+          <TouchableOpacity style={styles.callButton}>
+            <Image
+              source={require('../assets/Calling.png')}   // your call image
+              style={styles.callIcon}
+            />
+            <Text style={styles.callText}>Call</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* PAYMENT DETAILS */}
@@ -413,14 +465,91 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 44,
     borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#d32f2f',
+    backgroundColor: '#2F6F8F',   // blue color like screenshot
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   cancelText: {
-    color: '#d32f2f',
+    color: '#FFFFFF',
     fontWeight: '600',
+    fontSize: 14,
+    textTransform: 'lowercase', // to show "cancel order" like screenshot
+  },
+
+  vendorWrapper: {
+    marginHorizontal: 16,
+    marginTop: 10,
+  },
+
+  vendorTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+
+  vendorCard: {
+    backgroundColor: '#f5f5f5',
+    borderRadius: 10,
+    padding: 14,
+  },
+
+  vendorTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  vendorAvatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: '#2F6F8F',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  vendorName: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+
+  vendorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+
+  vendorIcon: {
+    width: 14,
+    height: 14,
+    marginRight: 6,
+    tintColor: '#2F6F8F',
+  },
+
+  vendorText: {
+    fontSize: 12,
+    color: '#555',
+  },
+
+  callButton: {
+    marginTop: 12,
+    backgroundColor: '#2F6F8F',
+    height: 40,
+    borderRadius: 6,
+    flexDirection: 'row',   // ⭐ important
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  callText: {
+    color: '#fff',
+    fontWeight: '600',
+  },
+  callIcon: {
+    width: 16,
+    height: 16,
+    tintColor: '#fff',
+    marginRight: 6,
   },
 });

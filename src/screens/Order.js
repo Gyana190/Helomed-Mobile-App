@@ -7,6 +7,7 @@ import {
   TextInput,
   FlatList,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import React, { useState, useEffect } from 'react';
 import { ScrollView } from 'react-native-gesture-handler';
@@ -15,6 +16,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import axios from 'axios';
 import BASE_URL from '../constant/Url';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import socket from '../components/Socket';
 
 
 const mapOrderStatus = status => {
@@ -143,9 +145,22 @@ const Order = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeDateType, setActiveDateType] = useState(null);
+  const [initialLoading, setInitialLoading] = useState(true);
 
-  const { type = 'all', page = 1, limit = 10 } = route.params || {};
 
+
+  const { type = 'all' } = route.params || {};
+
+  const [page, setPage] = useState(1);
+  const limit = 10;
+  const [hasMore, setHasMore] = useState(true);
+
+  // ✅ ADD THIS HERE
+  useEffect(() => {
+    setPage(1);
+    setOrders([]);
+    setHasMore(true);
+  }, [type])
 
   const updateOrderStatus = async (orderId, newStatus) => {
     try {
@@ -185,7 +200,11 @@ const Order = () => {
 
   const fetchOrders = async () => {
     try {
-      setLoading(true);
+      if (page === 1) {
+        setInitialLoading(true);
+      } else {
+        setLoading(true);
+      }
 
       const token = await AsyncStorage.getItem('token');
 
@@ -215,8 +234,8 @@ const Order = () => {
             id: order.id.toString(),
             orderId: order.order_number,
             name: order.retailer?.shop_name || 'N/A',
-            phone: order.address?.phone || '',
-            address: order.address?.full_address || '',
+            phone: order.retailer?.phone || '',
+            address: order.retailer?.full_address || '',
             time: formattedTime,
             status: mapOrderStatus(order.order_status),
             items: order.items?.length || 0,
@@ -229,22 +248,87 @@ const Order = () => {
             fullOrder: order,
           };
         });
-        setOrders(formattedOrders);
+        setOrders(prev => {
+          if (page === 1) return formattedOrders;
+
+          const newOrders = formattedOrders.filter(
+            newOrder => !prev.some(o => o.id === newOrder.id)
+          );
+
+          return [...prev, ...newOrders];
+        });
+
+        // check if more data exists
+        if (formattedOrders.length < limit) {
+          setHasMore(false);
+        }
       }
     } catch (error) {
       console.log('Fetch Orders Error:', error);
     } finally {
       setLoading(false);
+      setInitialLoading(false);
     }
   };
 
+  const loadMoreOrders = () => {
+    if (!loading && hasMore) {
+      setPage(prev => prev + 1);
+    }
+  };
 
   useEffect(() => {
-  fetchOrders(); // initial fetch
+    fetchOrders(); // initial fetch
 
-  const interval = setInterval(fetchOrders, 5000); // every 10 seconds
-  return () => clearInterval(interval); // cleanup on unmount
-}, [type, page, limit]);
+    const interval = setInterval(fetchOrders, 10000);
+
+    socket.on('connect', async () => {
+      console.log('Socket connected:', socket.id);
+
+      const token = await AsyncStorage.getItem('token');
+
+      // ✅ Join room
+      socket.emit('join_room', {
+        token: token,
+        role: 'retailer',
+      });
+    });
+
+
+    // 🟢 ORDER STATUS UPDATE
+    socket.on('order_status_updated', (updatedOrder) => {
+      console.log('Socket Update:', updatedOrder);
+
+      setOrders(prevOrders =>
+        prevOrders.map(order => {
+          if (order.id === updatedOrder.order_id?.toString()) {
+            return {
+              ...order,
+              status: mapOrderStatus(updatedOrder.order_status),
+              fullOrder: {
+                ...order.fullOrder,
+                order_status: updatedOrder.order_status,
+              },
+            };
+          }
+          return order;
+        })
+      );
+    });
+
+    socket.onAny((event, ...args) => {
+      console.log('Received event:', event, args);
+    });
+
+
+    // 🔴 CLEANUP
+    return () => {
+      clearInterval(interval);
+      socket.off('order_status_updated');
+      socket.off('connect');
+      socket.offAny();
+    };
+  }, [type, page]);
 
 
 
@@ -263,15 +347,15 @@ const Order = () => {
     }
 
     if (activeTab === 'All') return true;
-    if (activeTab === 'Active') {
-      return order.status === 'Ongoing' || order.status === 'Requesting';
-    }
-    if (activeTab === 'Delivered') {
+
+    if (activeTab === 'Active')
+      return ['Requesting', 'Ongoing'].includes(order.status);
+
+    if (activeTab === 'Delivered')
       return order.status === 'Completed';
-    }
-    if (activeTab === 'Cancelled') {
+
+    if (activeTab === 'Cancelled')
       return order.status === 'Cancelled';
-    }
 
     return true;
   });
@@ -372,45 +456,63 @@ const Order = () => {
       </View>
 
       {/* Orders List */}
-      <FlatList
-        data={filteredOrders}
-        keyExtractor={(item) => item.id?.toString()}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          { paddingVertical: 16 },
-          filteredOrders.length === 0 && {
-            flexGrow: 1,
-            justifyContent: 'center',
-            alignItems: 'center',
-          },
-        ]}
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() =>
-              navigation.navigate('order_details', {
-                order: item.fullOrder || item,
-                updateOrderStatus
-              })
-            }
-          >
-            <OrderCard item={item} />
-          </TouchableOpacity>
-        )}
-        ListEmptyComponent={() => (
-          <View style={styles.emptyContainer}>
-            <Image
-              source={require('../assets/noitem2.png')}
-              style={styles.emptyImage}
-              resizeMode="contain"
-            />
-            <Text style={styles.emptyText}>
-              You haven't received any orders so far. Once customers place
-              orders, they will appear here.
-            </Text>
-          </View>
-        )}
-      />
+      {initialLoading ? (
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator size="large" color="#2e749a" />
+        </View>
+      ) : (
+        <FlatList
+          data={filteredOrders}
+          keyExtractor={(item) => item.id?.toString()}
+          showsVerticalScrollIndicator={false}
+
+          onEndReached={loadMoreOrders}
+          onEndReachedThreshold={0.3}
+
+          ListFooterComponent={
+            loading ? (
+              <Text style={{ textAlign: 'center', padding: 10 }}>
+                Loading more orders...
+              </Text>
+            ) : null
+          }
+
+          contentContainerStyle={[
+            { paddingVertical: 16 },
+            filteredOrders.length === 0 && {
+              flexGrow: 1,
+              justifyContent: 'center',
+              alignItems: 'center',
+            },
+          ]}
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() =>
+                navigation.navigate('order_details', {
+                  order: item.fullOrder || item,
+                  updateOrderStatus
+                })
+              }
+            >
+              <OrderCard item={item} />
+            </TouchableOpacity>
+          )}
+          ListEmptyComponent={() => (
+            <View style={styles.emptyContainer}>
+              <Image
+                source={require('../assets/noitem2.png')}
+                style={styles.emptyImage}
+                resizeMode="contain"
+              />
+              <Text style={styles.emptyText}>
+                You haven't received any orders so far. Once customers place
+                orders, they will appear here.
+              </Text>
+            </View>
+          )}
+        />
+      )}
 
       {/* Date Picker */}
       {showPicker && (

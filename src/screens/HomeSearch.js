@@ -89,10 +89,10 @@ const HomeSearch = () => {
   const PharmacyCard = ({ item }) => (
     <TouchableOpacity style={styles.pharmacyCard}>
       <Image source={item.image} style={styles.pharmacyImage} />
-      
+
       <View style={styles.pharmacyInfo}>
         <Text style={styles.pharmacyName}>{item.name}</Text>
-        
+
         <View style={styles.ratingRow}>
           <Text style={styles.ratingText}>⭐ {item.rating} {item.reviews}</Text>
         </View>
@@ -176,7 +176,10 @@ const HomeSearch = () => {
               />
             </View>
 
-            <TouchableOpacity style={styles.addButton}>
+            <TouchableOpacity
+              style={styles.addButton}
+              onPress={() => navigation.navigate('ProductDetails')}
+            >
               <Image source={require('../assets/plus.png')} style={styles.plusIcon} />
             </TouchableOpacity>
           </View>

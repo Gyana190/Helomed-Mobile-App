@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BASE_URL from '../constant/Url';
+import AppToast from '../components/AppTost';
 
 const { width } = Dimensions.get('window');
 const DEFAULT_IMAGE = require('../assets/noimage.png');
@@ -48,11 +49,29 @@ const MedicinesSupplements = () => {
   const [wishlistItems, setWishlistItems] = useState({});
   const [wishlistLoadingId, setWishlistLoadingId] = useState(null);
 
+  // 👇 ADD HERE
+  const [toast, setToast] = useState({
+    visible: false,
+    type: "success",
+    title: "",
+    message: "",
+  });
+
+  const showToast = (type, title, message) => {
+    setToast({
+      visible: true,
+      type,
+      title,
+      message,
+    });
+  };
+
 
   useEffect(() => {
     navigation.setOptions({ headerShown: false });
     fetchCategories();
-    fetchCartItems(); // 👈 ADD THIS
+    fetchCartItems();
+    fetchWishlistItems();// 👈 ADD THIS
   }, []);
 
   const fetchCategories = async () => {
@@ -133,7 +152,11 @@ const MedicinesSupplements = () => {
         mrp: item.mrp || 0,
         price: item.price || 0,
         image: item.product_image
-          ? { uri: item.product_image.startsWith('http') ? item.product_image : `${BASE_URL}${item.product_image}` }
+          ? {
+            uri: item.product_image.startsWith('http')
+              ? item.product_image
+              : `https://helomed.s3.ap-south-2.amazonaws.com/${item.product_image}`,
+          }
           : DEFAULT_IMAGE,
         storeName: item.retailer?.shop_name || 'N/A',
         category_id: item.product_category || categoryId,
@@ -203,8 +226,12 @@ const MedicinesSupplements = () => {
           companyName: prod.brand_name || 'N/A',
           mrp: prod.mrp || 0,
           price: prod.price || 0,
-          image: prod.product_image
-            ? { uri: prod.product_image.startsWith('http') ? prod.product_image : `${BASE_URL}${prod.product_image}` }
+          image: item.product_image
+            ? {
+              uri: item.product_image.startsWith('http')
+                ? item.product_image
+                : `https://helomed.s3.ap-south-2.amazonaws.com/${item.product_image}`,
+            }
             : DEFAULT_IMAGE,
           storeName: prod.shop_name || 'N/A',
           category_id: prod.product_category || null,
@@ -265,26 +292,58 @@ const MedicinesSupplements = () => {
           headers: { Authorization: `Bearer ${token}` },
         }
       );
+      console.log("Frontend ID:", item.id);
+      console.log("Retailer Product ID:", item.retailer_product_id);
 
-      if (response.data?.success) {
-        const cartData = response.data.data;
-
-        setCartItems(prev => ({
-          ...prev,
-          [String(item.id)]: {
-            cart_item_id: cartData.cart_item_id,
-            quantity: cartData.quantity,
-          }
-        }));
+      if (!response.data?.success) {
+        showToast(
+          "warning",
+          "Out of Stock",
+          response.data.message || "Insufficient stock"
+        );
+        return;
       }
 
+      // ✅ Success
+      const cartData = response.data.data;
+
+      setCartItems(prev => ({
+        ...prev,
+        [String(item.retailer_product_id)]: {
+          cart_item_id: cartData.cart_item_id,
+          quantity: cartData.quantity,
+        }
+      }));
+
+      showToast(
+        "success",
+        "Success",
+        "Added to cart"
+      );
+
     } catch (error) {
-      console.log("Cart Error:", error.response?.data || error.message);
+      const message =
+        error.response?.data?.message ||
+        "Failed to add product";
+
+      // 👇 Show warning if stock issue
+      if (message.toLowerCase().includes("stock")) {
+        showToast(
+          "warning",
+          "Out of Stock",
+          message
+        );
+      } else {
+        showToast(
+          "error",
+          "Error",
+          message
+        );
+      }
     } finally {
       setAddingId(null);
     }
   };
-
 
   const handleRemoveFromCart = async (item) => {
     try {
@@ -356,6 +415,119 @@ const MedicinesSupplements = () => {
   };
 
 
+  const addToWishlist = async (productId) => {
+    try {
+      const token = await AsyncStorage.getItem("token");
+
+      const response = await axios.post(
+        `${BASE_URL}user-saved-products/`,
+        {
+          retailer_product_id: productId,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      return response.data.data; // return wishlist object
+    } catch (error) {
+      console.log("Add Wishlist Error:", error.response?.data || error.message);
+    }
+  };
+  const removeFromWishlist = async (id) => {
+    try {
+      const token = await AsyncStorage.getItem("token");
+
+      const response = await axios.delete(
+        `${BASE_URL}user-saved-products/${id}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      console.log("Wishlist Removed:", response.data);
+    } catch (error) {
+      console.log("Remove Wishlist Error:", error.response?.data || error.message);
+    }
+  };
+
+  const handleWishlist = async (item) => {
+    // ⭐ CHANGE
+    const existing = wishlistItems[item.retailer_product_id];
+
+    try {
+      setWishlistLoadingId(item.id);
+
+      if (existing) {
+        await removeFromWishlist(existing.wishlist_id);
+
+        setWishlistItems(prev => {
+          const updated = { ...prev };
+          delete updated[item.retailer_product_id];
+          return updated;
+        });
+
+        showToast("success", "Removed", "Removed from wishlist");
+      } else {
+        // ⭐ CHANGE
+        const res = await addToWishlist(item.retailer_product_id);
+
+        if (!res) return;
+
+        // ⭐ CHANGE
+        setWishlistItems(prev => ({
+          ...prev,
+          [item.retailer_product_id]: {
+            wishlist_id: res.id
+          }
+        }));
+
+        showToast("success", "Added", "Added to wishlist");
+      }
+
+    } catch (error) {
+      console.log("Wishlist Error:", error);
+    } finally {
+      setWishlistLoadingId(null);
+    }
+  };
+
+
+  const fetchWishlistItems = async () => {
+    try {
+      const token = await AsyncStorage.getItem("token");
+
+      const response = await axios.get(
+        `${BASE_URL}user-saved-products/`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      console.log("Wishlist API:", response.data);
+
+      // ✅ Correct array path
+      const list = response.data?.data?.products || [];
+
+      const wishlistMap = {};
+
+      list.forEach(item => {
+        wishlistMap[item.product.id] = {
+          wishlist_id: item.saved_product_id
+        };
+      });
+
+      setWishlistItems(wishlistMap);
+
+    } catch (error) {
+      console.log("Wishlist fetch error:", error);
+    }
+  };
 
   const ProductCard = ({ item }) => {
     const isAdded = !!cartItems[String(item.id)];
@@ -365,32 +537,29 @@ const MedicinesSupplements = () => {
       <View style={styles.medicincard}>
         {/* ❤️ Wishlist Toggle */}
         <View style={styles.topRow}>
-    <View style={{ flex: 1 }} />
-    
-    <TouchableOpacity
-      onPress={() =>
-        setWishlistItems(prev => ({
-          ...prev,
-          [item.id]: !prev[item.id],
-        }))
-      }
-      style={styles.wishlistIconContainer}
-    >
-      <Image
-        source={
-          wishlistItems[item.id]
-            ? require('../assets/Wishlist_field.png')
-            : require('../assets/wishlist.png')
-        }
-        style={styles.wishlistIcon}
-      />
-    </TouchableOpacity>
-  </View>
+          <View style={{ flex: 1 }} />
 
-        <View style={styles.imageSection}>
-          <Image source={item.image} style={styles.productImage} />
+          <TouchableOpacity
+            onPress={() => handleWishlist(item)}
+            style={styles.wishlistIconContainer}
+          >
+            <Image
+              source={
+                // ⭐ CHANGE
+                wishlistItems[item.retailer_product_id]
+                  ? require('../assets/Wishlist_field.png')
+                  : require('../assets/wishlist.png')
+              }
+              style={styles.wishlistIcon}
+            />
+          </TouchableOpacity>
         </View>
 
+      <View style={styles.imageSection}>
+        <View style={styles.whiteImageContainer}>
+          <Image source={item.image} style={styles.productImage} />
+        </View>
+      </View>
         <Text style={styles.productName} numberOfLines={2}>
           {item.name}
         </Text>
@@ -423,7 +592,7 @@ const MedicinesSupplements = () => {
             <ActivityIndicator size="small" color="#fff" />
           ) : (
             <Text style={styles.cartButtonText}>
-              {isAdded ? `Added${addedQty ? ` (${addedQty})` : ''}` : 'Add To Cart'}
+              {isAdded ? 'In Cart' : 'Add To Cart'}
             </Text>
           )}
         </TouchableOpacity>
@@ -443,105 +612,114 @@ const MedicinesSupplements = () => {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        {/* 1. Header Section */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()}>
-            <Image source={require('../assets/back.png')} style={styles.backIcon} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>{(selectedCategoryTitle || title)?.replace('\n', ' ')}</Text>
-        </View>
-
-        {/* 2. Search Bar Section */}
-        <View style={styles.searchContainerOuter}>
-          <View style={styles.searchRow}>
-            <View style={styles.searchBarContainer}>
-              <Image source={require('../assets/search.png')} style={styles.searchIcon} />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search here..."
-                placeholderTextColor="#999"
-                value={searchQuery}
-                onChangeText={handleSearchChange}
-                autoCorrect={false}
-              />
-              {loading && <ActivityIndicator size="small" color="#276D94" />}
-            </View>
-
-            {/* + ICON ON THE RIGHT */}
-            <TouchableOpacity
-              style={styles.addButton}
-              onPress={() => console.log('Add button pressed')} // placeholder
-            >
-              <Image source={require('../assets/plus.png')} style={styles.plusIcon} />
+    <>
+      <SafeAreaView style={styles.container}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          {/* 1. Header Section */}
+          <View style={styles.header}>
+            <TouchableOpacity onPress={() => navigation.goBack()}>
+              <Image source={require('../assets/back.png')} style={styles.backIcon} />
             </TouchableOpacity>
+            <Text style={styles.headerTitle}>{(selectedCategoryTitle || title)?.replace('\n', ' ')}</Text>
           </View>
 
-          {suggestionVisible && (
-            <View style={styles.suggestionDropdown}>
-              <FlatList
-                data={suggestions}
-                keyExtractor={(item, index) => index.toString()}
-                keyboardShouldPersistTaps="always"
-                renderItem={({ item }) => (
-                  <TouchableOpacity style={styles.suggestionItem} onPress={() => handleSuggestionClick(item)}>
-                    <Text style={styles.suggestionText}>{item}</Text>
-                  </TouchableOpacity>
-                )}
-              />
+          {/* 2. Search Bar Section */}
+          <View style={styles.searchContainerOuter}>
+            <View style={styles.searchRow}>
+              <View style={styles.searchBarContainer}>
+                <Image source={require('../assets/search.png')} style={styles.searchIcon} />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Search here..."
+                  placeholderTextColor="#999"
+                  value={searchQuery}
+                  onChangeText={handleSearchChange}
+                  autoCorrect={false}
+                />
+                {loading && <ActivityIndicator size="small" color="#276D94" />}
+              </View>
+
+              {/* + ICON ON THE RIGHT */}
+              <TouchableOpacity
+                style={styles.addButton}
+                onPress={() => console.log('Add button pressed')} // placeholder
+              >
+                <Image source={require('../assets/plus.png')} style={styles.plusIcon} />
+              </TouchableOpacity>
             </View>
+
+            {suggestionVisible && (
+              <View style={styles.suggestionDropdown}>
+                <FlatList
+                  data={suggestions}
+                  keyExtractor={(item, index) => index.toString()}
+                  keyboardShouldPersistTaps="always"
+                  renderItem={({ item }) => (
+                    <TouchableOpacity style={styles.suggestionItem} onPress={() => handleSuggestionClick(item)}>
+                      <Text style={styles.suggestionText}>{item}</Text>
+                    </TouchableOpacity>
+                  )}
+                />
+              </View>
+            )}
+          </View>
+
+          {/* 3. CATEGORY LIST SECTION */}
+          <View style={{ height: 100, marginVertical: 10, zIndex: 10 }}>
+            <FlatList
+              ref={categoryScrollRef}
+              data={productCategories}
+              horizontal
+              keyExtractor={item => `cat-${item.id}`}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 16, alignItems: 'center' }}
+              renderItem={({ item }) => {
+                const isActive = item.id === activeCategory;
+                return (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setActiveCategory(item.id);
+                      setSelectedCategoryTitle(item.title);
+                    }}
+                    style={[styles.categoryCircle, isActive && styles.activeCircle]}
+                  >
+                    <Image source={item.image} style={styles.categoryImage} resizeMode="contain" />
+                  </TouchableOpacity>
+                );
+              }}
+              ItemSeparatorComponent={() => <View style={{ width: 15 }} />}
+            />
+          </View>
+
+          {/* 4. MAIN PRODUCT LIST */}
+          {searchResults.length > 0 || categoryWiseProducts.length > 0 ? (
+            <FlatList
+              data={searchResults.length > 0 ? searchResults : categoryWiseProducts}
+              renderItem={({ item }) => <ProductCard item={item} />}
+              keyExtractor={(item, index) => `prod-${item.id}-${index}`}
+              numColumns={2}
+              showsVerticalScrollIndicator={false}
+              onEndReached={() => {
+                if (!loadingMore && hasMore && !searchDone) fetchProductsByCategory(activeCategory, page + 1);
+              }}
+              onEndReachedThreshold={0.5}
+              ListFooterComponent={loadingMore ? <ActivityIndicator size="small" color="#276D94" style={{ margin: 10 }} /> : null}
+              contentContainerStyle={styles.listPadding}
+              columnWrapperStyle={styles.columnWrapper}
+            />
+          ) : (
+            !loading && <EmptyState />
           )}
-        </View>
-
-        {/* 3. CATEGORY LIST SECTION */}
-        <View style={{ height: 100, marginVertical: 10, zIndex: 10 }}>
-          <FlatList
-            ref={categoryScrollRef}
-            data={productCategories}
-            horizontal
-            keyExtractor={item => `cat-${item.id}`}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 16, alignItems: 'center' }}
-            renderItem={({ item }) => {
-              const isActive = item.id === activeCategory;
-              return (
-                <TouchableOpacity
-                  onPress={() => {
-                    setActiveCategory(item.id);
-                    setSelectedCategoryTitle(item.title);
-                  }}
-                  style={[styles.categoryCircle, isActive && styles.activeCircle]}
-                >
-                  <Image source={item.image} style={styles.categoryImage} resizeMode="contain" />
-                </TouchableOpacity>
-              );
-            }}
-            ItemSeparatorComponent={() => <View style={{ width: 15 }} />}
-          />
-        </View>
-
-        {/* 4. MAIN PRODUCT LIST */}
-        {searchResults.length > 0 || categoryWiseProducts.length > 0 ? (
-          <FlatList
-            data={searchResults.length > 0 ? searchResults : categoryWiseProducts}
-            renderItem={({ item }) => <ProductCard item={item} />}
-            keyExtractor={(item, index) => `prod-${item.id}-${index}`}
-            numColumns={2}
-            showsVerticalScrollIndicator={false}
-            onEndReached={() => {
-              if (!loadingMore && hasMore && !searchDone) fetchProductsByCategory(activeCategory, page + 1);
-            }}
-            onEndReachedThreshold={0.5}
-            ListFooterComponent={loadingMore ? <ActivityIndicator size="small" color="#276D94" style={{ margin: 10 }} /> : null}
-            contentContainerStyle={styles.listPadding}
-            columnWrapperStyle={styles.columnWrapper}
-          />
-        ) : (
-          !loading && <EmptyState />
-        )}
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+      <AppToast
+        visible={toast.visible}
+        type={toast.type}
+        title={toast.title}
+        message={toast.message}
+        onHide={() => setToast(prev => ({ ...prev, visible: false }))}
+      />
+    </>
   );
 };
 
@@ -556,7 +734,6 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', padding: 16 },
   backIcon: { width: 20, height: 20 },
   headerTitle: { fontSize: 14, fontWeight: '600', marginLeft: 10 },
-
   // SEARCH SECTION STYLES
   searchContainerOuter: {
     paddingHorizontal: 16,
@@ -591,7 +768,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   plusIcon: { width: 24, height: 24, tintColor: '#fff' },
-
   // DROPDOWN STYLES
   suggestionDropdown: {
     position: 'absolute',
@@ -620,7 +796,6 @@ const styles = StyleSheet.create({
     borderBottomColor: '#f1f1f1',
   },
   suggestionText: { fontSize: 14, color: '#000' },
-
   // LIST STYLES
   listHeaderContainer: { marginTop: 20, marginBottom: 10 },
   categoryCircle: {
@@ -641,26 +816,14 @@ const styles = StyleSheet.create({
   medicincard: {
     backgroundColor: '#F2F2F2',
     width: '48%',
-    borderRadius: 15,
+    borderRadius: 20,
     marginBottom: 15,
     padding: 10,
     elevation: 2,
+    justifyContent: 'space-between',
   },
-  qtyBadge: {
-    width: 42,
-    height: 42,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: -10,
-  },
-  qtyText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  productImage: { width: '60%', height: 60, resizeMode: 'contain' },
-  productName: { fontSize: 13, fontWeight: '500', minHeight: 36 },
+  productImage: { width: '80%', height: "80%", resizeMode: 'contain' },
+  productName: { fontSize: 13, fontWeight: '500', minHeight: 36, marginTop: 10, },
   priceText: { fontSize: 11, color: '#999', marginTop: 2 },
   mrpText: {
     fontSize: 11,
@@ -682,7 +845,6 @@ const styles = StyleSheet.create({
     marginTop: 6,
     justifyContent: 'center',
   },
-
   underImageIconContainer: {
     width: 26,
     height: 26,
@@ -693,38 +855,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginHorizontal: 5,
   },
-
-  underImageIcon: {
-    width: 14,
-    height: 14,
-    resizeMode: 'contain',
+imageSection: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -33, // Pulls image up slightly to account for wishlist icon space
   },
-  imageSection: {
-    paddingTop: 6,
-  },
-
-  iconRowTop: {
-    flexDirection: 'row',
-    alignSelf: 'flex-start',
-    marginBottom: 4,
-  },
-
-  iconBadge: {
-    width: 24,
-    height: 24,
+  whiteImageContainer: {
     backgroundColor: '#fff',
-    borderRadius: 6,
+    width: '100%',
+    height: 90, // Fixed height for consistency
+    borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#14e7cb',
-    marginRight: 6,
-  },
-
-  iconImage: {
-    width: 14,
-    height: 14,
-    resizeMode: 'contain',
+    // Optional: add a very subtle shadow if it looks too flat
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
   },
   storeText: {
     fontSize: 11,
@@ -732,26 +879,22 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontWeight: '500',
   },
-
   priceRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 6,
   },
-
   mrpStrike: {
     fontSize: 11,
     color: '#999',
     textDecorationLine: 'line-through',
     marginRight: 6,
   },
-
   priceMain: {
     fontSize: 13,
     fontWeight: '700',
     color: '#000',
   },
-
   cartButton: {
     marginTop: 10,
     backgroundColor: '#276D94',
@@ -759,30 +902,28 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
   },
-
   cartButtonText: {
     color: '#fff',
     fontSize: 12,
     fontWeight: '600',
   },
-topRow: {
-  flexDirection: 'row',
-  justifyContent: 'flex-end',
-},
-
-wishlistIconContainer: {
-  width: 32,
-  height: 32,
-  borderRadius: 16,
-  backgroundColor: '#fff',
-  justifyContent: 'center',
-  alignItems: 'center',
-  elevation: 2,
-},
-
-wishlistIcon: {
-  width: 20,
-  height: 20,
-  resizeMode: 'contain',
-},
+  topRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  wishlistIconContainer: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#fff',
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 2,
+    zIndex: 1,
+  },
+  wishlistIcon: {
+    width: 20,
+    height: 20,
+    resizeMode: 'contain',
+  },
 });

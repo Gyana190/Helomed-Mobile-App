@@ -14,6 +14,7 @@ import OrderConfirm from '../screens/OrderConfirm';
 import HomeSearch from '../screens/HomeSearch';
 import OrderDetails from '../screens/OrderDetails';
 import Wishlist from '../screens/Wishlist';
+import ProductDetails from '../screens/ProductDetails';
 
 const Stack = createStackNavigator();
 
@@ -34,6 +35,7 @@ const AuthStack = () => {
       <Stack.Screen name='Search_Page' component={HomeSearch}/>
       <Stack.Screen name='order_details' component={OrderDetails}/>
       <Stack.Screen name='Wishlist' component={Wishlist}/>
+      <Stack.Screen name='ProductDetails' component={ProductDetails}/>
       {/* Add more screens for logged-in users here */}
       {/* <Stack.Screen name="ProductDetails" component={ProductDetails} /> */}
     </Stack.Navigator>

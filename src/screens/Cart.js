@@ -27,6 +27,8 @@ const Cart = ({ navigation }) => {
   const [cartSummary, setCartSummary] = useState(null);
   const [updatingId, setUpdatingId] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  
 
   /* ================= FETCH CART ================= */
   const fetchCart = async () => {
@@ -104,9 +106,10 @@ const Cart = ({ navigation }) => {
 
   const fetchSummary = async () => {
     try {
-      setLoading(true);
+      setSummaryLoading(true);
 
       const token = await AsyncStorage.getItem('token');
+      const S3_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
 
       // Get manually selected address
       const storedAddress = await AsyncStorage.getItem('selected_address');
@@ -145,7 +148,11 @@ const Cart = ({ navigation }) => {
             quantity: item.quantity || 1,
             retailerId: item.product?.retailer_id || null,
             image: item.product?.product_image
-              ? { uri: item.product.product_image }
+              ? {
+                uri: item.product.product_image.startsWith('http')
+                  ? item.product.product_image
+                  : `${S3_BASE_URL}${item.product.product_image}`,
+              }
               : require('../assets/noimage.png'),
           }))
         );
@@ -177,7 +184,7 @@ const Cart = ({ navigation }) => {
         error.response?.data || error.message
       );
     } finally {
-      setLoading(false);
+      setSummaryLoading(false);
     }
   };
 
@@ -193,6 +200,7 @@ const Cart = ({ navigation }) => {
   const removeItem = async (id) => {
     try {
       const token = await AsyncStorage.getItem('token');
+      setCartItems(prev => prev.filter(item => item.id !== id));
 
       await axios.delete(
         `${BASE_URL}user-cart/cart/item/${id}`,

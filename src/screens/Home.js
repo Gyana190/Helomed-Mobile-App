@@ -174,6 +174,7 @@ const Home = ({ navigation }) => {
   const [activeCategory, setActiveCategory] = useState(null);
   const [categories, setCategories] = useState([]);
   const [cartCount, setCartCount] = useState(0);
+  const [wishlistCount, setWishlistCount] = useState(0);
 
   useEffect(() => {
     fetchCategories();
@@ -182,6 +183,7 @@ const Home = ({ navigation }) => {
   useFocusEffect(
     React.useCallback(() => {
       fetchCartCount();
+      fetchWishlistCount();
     }, [])
   );
 
@@ -222,6 +224,38 @@ const Home = ({ navigation }) => {
       );
     }
   };
+
+
+  const fetchWishlistCount = async () => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.get(
+        `${BASE_URL}user-saved-products/`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      console.log("Wishlist Count API:", response.data);
+
+      const totalWishlist = response.data?.data?.count ?? 0;
+
+      setWishlistCount(totalWishlist);
+
+    } catch (error) {
+      console.log(
+        '❌ Wishlist count error:',
+        error.response?.data || error.message,
+      );
+    }
+  };
+
+
+
 
   // ✅ ADDED FUNCTION
   const fetchCartCount = async () => {
@@ -319,14 +353,14 @@ const Home = ({ navigation }) => {
             </View>
 
             <View style={styles.iconWrapper}>
-              <View style={styles.iconBox}>
-                <TouchableOpacity onPress={() => navigation.navigate('cart')}>
+              <TouchableOpacity onPress={() => navigation.navigate('cart')}>
+                <View style={styles.iconBox}>
                   <Image
                     source={require('../assets/cart.png')}
                     style={styles.icon}
                   />
-                </TouchableOpacity>
-              </View>
+                </View>
+              </TouchableOpacity>
               {/* ✅ SHOW BADGE ONLY IF CART HAS ITEMS */}
               {cartCount > 0 && (
                 <View style={styles.badge}>
@@ -345,9 +379,11 @@ const Home = ({ navigation }) => {
                   />
                 </TouchableOpacity>
               </View>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>3</Text>
-              </View>
+              {wishlistCount > 0 && (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{wishlistCount}</Text>
+                </View>
+              )}
             </View>
           </View>
         </View>

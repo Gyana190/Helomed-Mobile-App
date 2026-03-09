@@ -1,156 +1,210 @@
-import { View, Text, StyleSheet, Image, TouchableOpacity, ScrollView,FlatList, } from 'react-native'
-import React, { useState } from 'react';
+import { View, Text, StyleSheet, Image, TouchableOpacity, ScrollView, FlatList, ActivityIndicator } from 'react-native'
+import React, { useState, useEffect } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import BASE_URL from '../constant/Url';
 
 
 const DEFAULT_IMAGE = require('../assets/noimage.png');
 
-const dummyProducts = [
-  {
-    id: '1',
-    name: 'Paracetamol 500mg Tablet',
-    composition: 'Paracetamol',
-    companyName: 'Cipla',
-    mrp: 50,
-    price: 35,
-    storeName: 'Apollo Pharmacy',
-    image: DEFAULT_IMAGE,
-  },
-  {
-    id: '2',
-    name: 'Vitamin C Supplement',
-    composition: 'Ascorbic Acid',
-    companyName: 'Sun Pharma',
-    mrp: 120,
-    price: 95,
-    storeName: 'MedPlus',
-    image: DEFAULT_IMAGE,
-  },
-  {
-    id: '3',
-    name: 'Calcium Tablets',
-    composition: 'Calcium Carbonate',
-    companyName: 'Dr Reddy',
-    mrp: 200,
-    price: 150,
-    storeName: 'Wellness Store',
-    image: DEFAULT_IMAGE,
-  },
-  {
-    id: '4',
-    name: 'Cough Syrup',
-    composition: 'Dextromethorphan',
-    companyName: 'Abbott',
-    mrp: 90,
-    price: 70,
-    storeName: 'City Medical',
-    image: DEFAULT_IMAGE,
-  },
-];
+
 
 const Wishlist = ({ navigation }) => {
-    const [wishlistItems, setWishlistItems] = useState({});
+  const [wishlistItems, setWishlistItems] = useState({});
+  const [wishlistProducts, setWishlistProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-    const ProductCard = ({ item }) => {
-        return (
-            <View style={styles.medicincard}>
 
-                {/* Wishlist Toggle */}
-                <View style={styles.topRow}>
-                    <View style={{ flex: 1 }} />
-                    <TouchableOpacity
-                        onPress={() =>
-                            setWishlistItems(prev => ({
-                                ...prev,
-                                [item.id]: !prev[item.id],
-                            }))
-                        }
-                        style={styles.wishlistIconContainer}
-                    >
-                        <Image
-                            source={
-                                wishlistItems[item.id]
-                                    ? require('../assets/Wishlist_field.png')
-                                    : require('../assets/wishlist.png')
-                            }
-                            style={styles.wishlistIcon}
-                        />
-                    </TouchableOpacity>
-                </View>
+  const removeFromWishlist = async (savedProductId) => {
+    try {
+      setLoading(true);
 
-                {/* Product Image */}
-                <View style={styles.imageSection}>
-                    <Image source={item.image} style={styles.productImage} />
-                </View>
+      const token = await AsyncStorage.getItem("token");
 
-                <Text style={styles.productName} numberOfLines={2}>
-                    {item.name}
-                </Text>
+      const response = await axios.delete(
+        `${BASE_URL}user-saved-products/${savedProductId}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
 
-                <Text style={styles.storeText}>{item.storeName}</Text>
-                <Text style={styles.mrpText}>{item.composition}</Text>
-                <Text style={styles.mrpText}>{item.companyName}</Text>
+      console.log("Wishlist Removed:", response.data);
 
-                <View style={styles.priceRow}>
-                    <Text style={styles.mrpStrike}>₹{item.mrp}</Text>
-                    <Text style={styles.priceMain}>₹{item.price}</Text>
-                </View>
+      // ✅ Remove item from UI
+      setWishlistProducts(prev =>
+        prev.filter(item => item.saved_product_id !== savedProductId)
+      );
 
-                <TouchableOpacity style={styles.cartButton}>
-                    <Text style={styles.cartButtonText}>Add To Cart</Text>
-                </TouchableOpacity>
+    } catch (error) {
+      console.log("Remove Wishlist Error:", error.response?.data || error.message);
+    }
+  };
 
-            </View>
-        );
-    };
+
+  const fetchWishlistItems = async () => {
+    try {
+      setLoading(true);
+      const token = await AsyncStorage.getItem("token");
+
+      const response = await axios.get(
+        `${BASE_URL}user-saved-products/`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      console.log("Wishlist API:", response.data);
+
+      const list = response.data?.data?.products || [];
+
+      setWishlistProducts(list);   // ✅ ADD THIS
+
+      const wishlistMap = {};
+
+      list.forEach(item => {
+        wishlistMap[item.product.id] = {
+          wishlist_id: item.saved_product_id
+        };
+      });
+
+      setWishlistItems(wishlistMap);
+
+    } catch (error) {
+      console.log("Wishlist fetch error:", error);
+    } finally {
+      setLoading(false); // stop loading
+    }
+  };
+
+  useEffect(() => {
+    fetchWishlistItems();
+  }, []);
+
+  const ProductCard = ({ item }) => {
+    const product = item.product;
 
     return (
-        <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
-            <View style={{ flex: 1}}>
-                <View style={styles.header}>
-                    <TouchableOpacity onPress={() => navigation.goBack()}>
-                        <Image
-                            source={require('../assets/back.png')}
-                            style={styles.backIcon}
-                        />
-                    </TouchableOpacity>
-                    <Text style={styles.headerTitle}>My Wishlist</Text>
-                </View>
-                <FlatList
-                    data={dummyProducts}
-                    renderItem={({ item }) => <ProductCard item={item} />}
-                    keyExtractor={(item) => item.id}
-                    numColumns={2}
-                    columnWrapperStyle={{ justifyContent: 'space-between', paddingHorizontal: 16 }}
-                    contentContainerStyle={{ paddingTop: 20 }}
-                    showsVerticalScrollIndicator={false}
+      <View style={styles.medicincard}>
+
+        <View style={styles.topRow}>
+          <View style={{ flex: 1 }} />
+
+          <TouchableOpacity
+            style={styles.wishlistIconContainer}
+            onPress={() => removeFromWishlist(item.saved_product_id)}
+          >
+            <Image
+              source={require('../assets/Wishlist_field.png')}
+              style={styles.wishlistIcon}
+            />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.imageSection}>
+          <View style={styles.whiteImageContainer}>
+            <Image source={DEFAULT_IMAGE} style={styles.productImage} />
+          </View>
+        </View>
+
+        <Text style={styles.productName} numberOfLines={2}>
+          {product.product_name}
+        </Text>
+
+        <Text style={styles.storeText}>
+          {product?.retailer?.shop_name || "Pharmacy Store"}
+        </Text>
+
+        <Text style={styles.mrpText}>{product.salt_composition}</Text>
+        <Text style={styles.mrpText}>{product.brand_name}</Text>
+
+        <View style={styles.priceRow}>
+          <Text style={styles.mrpStrike}>₹{product.mrp}</Text>
+          <Text style={styles.priceMain}>₹{product.price}</Text>
+        </View>
+
+        <TouchableOpacity style={styles.cartButton}>
+          <Text style={styles.cartButtonText}>Add To Cart</Text>
+        </TouchableOpacity>
+
+      </View>
+    );
+  };
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
+      <View style={{ flex: 1 }}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => navigation.goBack()}>
+            <Image
+              source={require('../assets/back.png')}
+              style={styles.backIcon}
+            />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>My Wishlist</Text>
+        </View>
+        {loading ? (
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+            <ActivityIndicator size="large" color="#276D94" />
+          </View>
+        ) : (
+          <FlatList
+            data={wishlistProducts}
+            renderItem={({ item }) => <ProductCard item={item} />}
+            keyExtractor={(item) => item.saved_product_id.toString()}
+            numColumns={2}
+            columnWrapperStyle={{ justifyContent: 'space-between', paddingHorizontal: 16 }}
+            contentContainerStyle={{ paddingTop: 20 }}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <Image
+                  source={require('../assets/empty_Wishlist.jpg')}
+                  style={styles.emptyImage}
                 />
-            </View>
-        </SafeAreaView>
-    )
+                <Text style={styles.emptyTitle}>Your Wishlist is Empty</Text>
+                <Text style={styles.emptySubText}>
+                  Looks like you haven’t added anything yet
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.shopButton}
+                  onPress={() => navigation.navigate('MainTabs')}
+                >
+                  <Text style={styles.shopButtonText}>Start Shopping</Text>
+                </TouchableOpacity>
+              </View>
+            }
+          />
+        )}
+      </View>
+    </SafeAreaView>
+  )
 }
 
 export default Wishlist;
 
 
 const styles = StyleSheet.create({
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        height: 56,
-        paddingHorizontal: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: '#eee',
-    },
-    backIcon: { width: 20, height: 20 },
-    headerTitle: { fontSize: 16, fontWeight: 'bold', marginLeft: 16 },
-     medicincard: {
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 56,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee',
+  },
+  backIcon: { width: 20, height: 20 },
+  headerTitle: { fontSize: 16, fontWeight: 'bold', marginLeft: 16 },
+  medicincard: {
     backgroundColor: '#F2F2F2',
     width: '48%',
-    borderRadius: 15,
+    borderRadius: 20,
     marginBottom: 15,
     padding: 10,
     elevation: 2,
+    justifyContent: 'space-between',
   },
 
   topRow: {
@@ -159,13 +213,14 @@ const styles = StyleSheet.create({
   },
 
   wishlistIconContainer: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: '#fff',
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 2,
+    zIndex: 1,
   },
 
   wishlistIcon: {
@@ -177,11 +232,23 @@ const styles = StyleSheet.create({
   imageSection: {
     paddingTop: 6,
     alignItems: 'center',
+    marginTop: -25,
   },
-
+  whiteImageContainer: {
+    backgroundColor: '#fff',
+    width: '100%',
+    height: 90,
+    borderRadius: 15,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+  },
   productImage: {
     width: '60%',
-    height: 60,
+    height: "80%",
     resizeMode: 'contain',
   },
 
@@ -235,6 +302,44 @@ const styles = StyleSheet.create({
   cartButtonText: {
     color: '#fff',
     fontSize: 12,
+    fontWeight: '600',
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    marginTop: 170,
+  },
+
+  emptyImage: {
+    width: 180,
+    height: 180,
+    resizeMode: 'contain',
+    marginBottom: 15,
+  },
+
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 5,
+  },
+
+  emptySubText: {
+    fontSize: 13,
+    color: '#777',
+    marginBottom: 20,
+  },
+
+  shopButton: {
+    backgroundColor: '#276D94',
+    paddingHorizontal: 25,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+
+  shopButtonText: {
+    color: '#fff',
     fontWeight: '600',
   },
 })
