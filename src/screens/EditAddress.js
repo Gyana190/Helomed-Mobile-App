@@ -23,7 +23,7 @@ import BASE_URL from '../constant/Url';
 
 const GOOGLE_API_KEY = 'AIzaSyDpyclQV4dQAs4q2UcfnmZ2lwzXPmIVe7E';
 
-const EditAddress = ({ onSave, onClose }) => {
+const EditAddress = ({ onSave, onClose, hideTypeSelection = false }) => {
   const route = useRoute();
   const { address_id } = route.params || {};
   const navigation = useNavigation();
@@ -139,69 +139,69 @@ const EditAddress = ({ onSave, onClose }) => {
   };
 
   // ---------------- SAVE ADDRESS ----------------
- const handleSave = async () => {
+  const handleSave = async () => {
+    const data = {
+      full_address: address,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      house_number: houseNumber,
+      landmark,
+      pincode,
+      // If hidden, default to "Home", otherwise use the state
+      address_type: hideTypeSelection ? 'Home' : saveAs,
+      phone,
+    };
 
-  const data = {
-    full_address: address, 
-    latitude: location.latitude,
-    longitude: location.longitude,
-    house_number: houseNumber,
-    landmark,
-    pincode,
-    address_type: saveAs,
-    phone,
-  };
-
-  console.log('Sending Data:', data);
-  // 🔥 If used inside Signup (onSave exists)
-  if (onSave) {
-    onSave(data);
-    onClose && onClose();
-    return;
-  }
-
-  // 🔥 Otherwise normal logged-in flow
-  try {
-    const token = await AsyncStorage.getItem('token');
-
-    if (!token) {
-      Alert.alert('Error', 'User not authenticated');
+    console.log('Sending Data:', data);
+    // 🔥 If used inside Signup (onSave exists)
+    if (onSave) {
+      onSave(data);
+      onClose && onClose();
       return;
     }
 
-    let response;
+    // 🔥 Otherwise normal logged-in flow
+    try {
+      const token = await AsyncStorage.getItem('token');
 
-    if (address_id) {
-      response = await axios.put(
-        `${BASE_URL}user-address/address/${address_id}`,
-        data,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-      Alert.alert('Success', 'Address updated successfully!');
-    } else {
-      response = await axios.post(
-        `${BASE_URL}user-address/address`,
-        data,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-      Alert.alert('Success', 'Address added successfully!');
+      if (!token) {
+        Alert.alert('Error', 'User not authenticated');
+        return;
+      }
+
+      let response;
+
+      if (address_id) {
+        response = await axios.put(
+          `${BASE_URL}user-address/address/${address_id}`,
+          data,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+        Alert.alert('Success', 'Address updated successfully!');
+      } else {
+        response = await axios.post(
+          `${BASE_URL}user-address/address`,
+          data,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+        Alert.alert('Success', 'Address added successfully!');
+      }
+
+      navigation.goBack();
+
+    } catch (error) {
+      console.log('Address Save Error:', error.response?.data || error.message);
+      Alert.alert('Error', 'Something went wrong');
     }
-
-    navigation.goBack();
-
-  } catch (error) {
-    console.log('Address Save Error:', error.response?.data || error.message);
-    Alert.alert('Error', 'Something went wrong');
-  }
-};
+  };
 
   return (
     <SafeAreaView style={{ flex: 1 }}>
@@ -351,28 +351,32 @@ const EditAddress = ({ onSave, onClose }) => {
           placeholderTextColor="#ADADAD"
         />
 
-        <Text style={{ marginTop: 10, fontWeight: '500' }}>Save as</Text>
-        <View style={styles.saveAsContainer}>
-          {['Home', 'Office', 'Others'].map(option => (
-            <TouchableOpacity
-              key={option}
-              style={[
-                styles.saveAsBtn,
-                saveAs === option && styles.activeSaveAsBtn,
-              ]}
-              onPress={() => setSaveAs(option)}
-            >
-              <Text
-                style={[
-                  styles.saveAsText,
-                  saveAs === option && styles.activeSaveAsText,
-                ]}
-              >
-                {option}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {!hideTypeSelection && (
+          <>
+            <Text style={{ marginTop: 10, fontWeight: '500' }}>Save as</Text>
+            <View style={styles.saveAsContainer}>
+              {['Home', 'Office', 'Others'].map(option => (
+                <TouchableOpacity
+                  key={option}
+                  style={[
+                    styles.saveAsBtn,
+                    saveAs === option && styles.activeSaveAsBtn,
+                  ]}
+                  onPress={() => setSaveAs(option)}
+                >
+                  <Text
+                    style={[
+                      styles.saveAsText,
+                      saveAs === option && styles.activeSaveAsText,
+                    ]}
+                  >
+                    {option}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        )}
         <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
           <Text style={styles.saveBtnText}>Save address</Text>
         </TouchableOpacity>

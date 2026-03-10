@@ -206,7 +206,6 @@ const MedicinesSupplements = () => {
 
     try {
       const token = await AsyncStorage.getItem('token');
-
       const response = await axios.get(`${BASE_URL}user-search/search`, {
         headers: { Authorization: `Bearer ${token}` },
         params: { q: query, page: pageNum, limit: 10 },
@@ -215,32 +214,30 @@ const MedicinesSupplements = () => {
       const results = response.data?.data?.results?.data || [];
       const type = response.data?.data?.results?.type;
 
-      let formattedSearch = [];
+      let formattedSearch = results.map(prod => ({
+        id: prod.product_id,
+        retailer_product_id: prod.retailer_product_id || prod.product_id,
+        name: prod.product_name,
+        composition: prod.salt_composition || 'N/A',
+        companyName: prod.brand_name || 'N/A',
+        mrp: prod.mrp || 0,
+        price: prod.price || 0,
+        image: prod.product_image // Fixed 'item' to 'prod' here
+          ? {
+            uri: prod.product_image.startsWith('http')
+              ? prod.product_image
+              : `https://helomed.s3.ap-south-2.amazonaws.com/${prod.product_image}`,
+          }
+          : DEFAULT_IMAGE,
+        storeName: prod.shop_name || 'N/A',
+        category_id: prod.product_category || null,
+      }));
 
-      if (type === "PRODUCT") {
-        formattedSearch = results.map(prod => ({
-          id: prod.product_id,
-          retailer_product_id: prod.retailer_product_id || prod.product_id,
-          name: prod.product_name,
-          composition: prod.salt_composition || 'N/A',
-          companyName: prod.brand_name || 'N/A',
-          mrp: prod.mrp || 0,
-          price: prod.price || 0,
-          image: item.product_image
-            ? {
-              uri: item.product_image.startsWith('http')
-                ? item.product_image
-                : `https://helomed.s3.ap-south-2.amazonaws.com/${item.product_image}`,
-            }
-            : DEFAULT_IMAGE,
-          storeName: prod.shop_name || 'N/A',
-          category_id: prod.product_category || null,
-        }));
-      }
+      // If page 1, replace. If more, append.
+      setSearchResults(pageNum === 1 ? formattedSearch : [...searchResults, ...formattedSearch]);
 
-      setSearchResults(formattedSearch);
     } catch (error) {
-      console.log('Product fetch error:', error);
+      console.log('Search error:', error);
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -268,11 +265,12 @@ const MedicinesSupplements = () => {
     }
   };
 
-  const handleSuggestionClick = name => {
+  const handleSuggestionClick = (name) => {
     setSearchQuery(name);
     setSuggestions([]);
     setSuggestionVisible(false);
     setSearchDone(true);
+    setAllProducts([]);
     fetchProductsBySearch(name);
   };
 
@@ -555,11 +553,11 @@ const MedicinesSupplements = () => {
           </TouchableOpacity>
         </View>
 
-      <View style={styles.imageSection}>
-        <View style={styles.whiteImageContainer}>
-          <Image source={item.image} style={styles.productImage} />
+        <View style={styles.imageSection}>
+          <View style={styles.whiteImageContainer}>
+            <Image source={item.image} style={styles.productImage} />
+          </View>
         </View>
-      </View>
         <Text style={styles.productName} numberOfLines={2}>
           {item.name}
         </Text>
@@ -694,7 +692,7 @@ const MedicinesSupplements = () => {
           {/* 4. MAIN PRODUCT LIST */}
           {searchResults.length > 0 || categoryWiseProducts.length > 0 ? (
             <FlatList
-              data={searchResults.length > 0 ? searchResults : categoryWiseProducts}
+              data={searchDone ? searchResults : categoryWiseProducts}
               renderItem={({ item }) => <ProductCard item={item} />}
               keyExtractor={(item, index) => `prod-${item.id}-${index}`}
               numColumns={2}
@@ -855,7 +853,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginHorizontal: 5,
   },
-imageSection: {
+  imageSection: {
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: -33, // Pulls image up slightly to account for wishlist icon space

@@ -5,12 +5,20 @@ import {
   StyleSheet,
   Image,
   TouchableOpacity,
+  Linking,
 } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 
 const Sos = () => {
-  return (
-    <View style={styles.container}>
 
+  const makeCall = () => {
+    const phoneNumber = 'tel:18001219102';
+    Linking.openURL(phoneNumber);
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      
       {/* Ambulance Image */}
       <Image
         source={require('../assets/ambulance.png')}
@@ -25,27 +33,29 @@ const Sos = () => {
       <Text style={styles.subtitle}>
         In the case of emergency, dial the number below
       </Text>
-      <TouchableOpacity style={styles.callContainer}>
+
+      {/* Call Button */}
+      <TouchableOpacity style={styles.callContainer} onPress={makeCall}>
         <View style={styles.phoneCircle}>
           <Image
             source={require('../assets/ambulancecall.png')}
             style={styles.phoneIcon}
             resizeMode="contain"
-          />        
-          </View>
-        <Text style={styles.phoneNumber}>1234567</Text>
+          />
+        </View>
+
+        <Text style={styles.phoneNumber}> +1800-121-9102</Text>
       </TouchableOpacity>
 
-    </View>
-  )
-}
-
+    </ScrollView>
+  );
+};
 
 export default Sos;
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: '#f2f2f2',
     alignItems: 'center',
     justifyContent: 'center',
@@ -66,14 +76,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#5f7d95',
     textAlign: 'center',
-    marginBottom: 10,
-  },
-  redDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'red',
-    marginBottom: 15,
+    marginBottom: 20,
   },
   callContainer: {
     flexDirection: 'row',
@@ -89,8 +92,8 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   phoneIcon: {
-    width:40,
-    height:40,
+    width: 40,
+    height: 40,
   },
   phoneNumber: {
     fontSize: 20,

@@ -336,8 +336,9 @@ const SignUp = () => {
         <View style={styles.addressModalOverlay}>
           <View style={styles.addressModalContainer}>
             <EditAddress
+              hideTypeSelection={true}
               onSave={(data) => {
-                setAddress(data.address);
+                setAddress(data.full_address);
                 setLatitude(data.latitude);
                 setLongitude(data.longitude);
                 setHouseNumber(data.house_number);

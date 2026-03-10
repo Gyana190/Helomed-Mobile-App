@@ -18,8 +18,6 @@ const Wishlist = ({ navigation }) => {
 
   const removeFromWishlist = async (savedProductId) => {
     try {
-      setLoading(true);
-
       const token = await AsyncStorage.getItem("token");
 
       const response = await axios.delete(

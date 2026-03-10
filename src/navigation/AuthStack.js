@@ -36,8 +36,6 @@ const AuthStack = () => {
       <Stack.Screen name='order_details' component={OrderDetails}/>
       <Stack.Screen name='Wishlist' component={Wishlist}/>
       <Stack.Screen name='ProductDetails' component={ProductDetails}/>
-      {/* Add more screens for logged-in users here */}
-      {/* <Stack.Screen name="ProductDetails" component={ProductDetails} /> */}
     </Stack.Navigator>
   );
 };
