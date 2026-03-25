@@ -99,7 +99,7 @@ const Profile = () => {
 
           <TouchableOpacity
             style={styles.editCircle}
-            onPress={() => navigation.navigate('Editprofile')}
+            onPress={() => navigation.navigate('EditProfile')}
           >
             <Image
               source={require('../assets/edit.png')}

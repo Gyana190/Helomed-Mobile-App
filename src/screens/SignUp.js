@@ -9,6 +9,9 @@ import {
   TextInput,
   Modal,
   Alert,
+  Platform, 
+  PermissionsAndroid,
+  Linking,
 } from 'react-native';
 import React, { useState } from 'react';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
@@ -81,6 +84,7 @@ const SignUp = () => {
       return;
     }
 
+
     if (phone.length !== 10) {
       showToast('warning', 'Invalid Phone', 'Phone number must be exactly 10 digits');
       return;
@@ -129,6 +133,44 @@ const SignUp = () => {
         'Signup Failed',
         error.response?.data?.message || 'Something went wrong'
       );
+    }
+  };
+
+
+  const requestLocationPermission = async () => {
+    if (Platform.OS !== 'android') return true;
+
+    const granted = await PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+    );
+
+    if (granted === PermissionsAndroid.RESULTS.GRANTED) {
+      return true;
+    }
+    else if (granted === PermissionsAndroid.RESULTS.DENIED) {
+      Alert.alert(
+        'Permission Required',
+        'Location permission is needed to add address.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Try Again', onPress: requestLocationPermission },
+        ]
+      );
+      return false;
+    }
+    else if (granted === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+      Alert.alert(
+        'Permission Blocked',
+        'Please enable location from settings.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Open Settings',
+            onPress: () => Linking.openSettings(),
+          },
+        ]
+      );
+      return false;
     }
   };
 
@@ -240,7 +282,13 @@ const SignUp = () => {
 
             <TouchableOpacity
               style={styles.inputWrapper}
-              onPress={() => setAddressModalVisible(true)}
+              onPress={async () => {
+                const hasPermission = await requestLocationPermission();
+
+                if (hasPermission) {
+                  setAddressModalVisible(true); // ✅ open only if allowed
+                }
+              }}
               activeOpacity={0.8}
             >
               <Image

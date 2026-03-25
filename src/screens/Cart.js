@@ -16,6 +16,9 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BASE_URL from '../constant/Url';
 import { useFocusEffect } from '@react-navigation/native';
+import { launchImageLibrary } from 'react-native-image-picker';
+import { requestGalleryPermission } from '../components/Permission';
+const S3_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
 
 const { height } = Dimensions.get('window');
 
@@ -28,7 +31,11 @@ const Cart = ({ navigation }) => {
   const [updatingId, setUpdatingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [summaryLoading, setSummaryLoading] = useState(false);
-  
+  const [requiresPrescription, setRequiresPrescription] = useState(false);
+  const [isPrescriptionUploaded, setIsPrescriptionUploaded] = useState(false);
+  const isDisabled = requiresPrescription && !isPrescriptionUploaded;
+  const [prescriptionUrl, setPrescriptionUrl] = useState(null);
+
 
   /* ================= FETCH CART ================= */
   const fetchCart = async () => {
@@ -42,7 +49,7 @@ const Cart = ({ navigation }) => {
           headers: { Authorization: `Bearer ${token}` },
         }
       );
-
+      console.log('Cart Response:', response);
       const itemsByRetailer = response.data?.data?.items_by_retailer || {};
 
       const flatItems = Object.values(itemsByRetailer)
@@ -57,7 +64,11 @@ const Cart = ({ navigation }) => {
             (item.product?.mrp || 0) - (item.price || 0),
           quantity: item.quantity || 1,
           image: item.product?.product_image
-            ? { uri: item.product.product_image }
+            ? {
+              uri: item.product.product_image.startsWith('http')
+                ? item.product.product_image
+                : `${S3_BASE_URL}${item.product.product_image}`,
+            }
             : require('../assets/noimage.png'),
         }));
 
@@ -126,6 +137,7 @@ const Cart = ({ navigation }) => {
       );
 
       const data = response.data?.data;
+      console.log("Checkout Summary Response:", response.data);
 
       /* ================= ADDRESS ================= */
 
@@ -135,6 +147,8 @@ const Cart = ({ navigation }) => {
       /* ================= CART ITEMS ================= */
 
       const itemsByRetailer = data?.cart?.items_by_retailer || {};
+      const requiresRx = data?.cart?.requires_prescription || false;
+      setRequiresPrescription(requiresRx);
 
       const flatItems = Object.values(itemsByRetailer)
         .flatMap(retailerBlock =>
@@ -156,8 +170,6 @@ const Cart = ({ navigation }) => {
               : require('../assets/noimage.png'),
           }))
         );
-
-      setCartItems(flatItems);
 
       /* ================= TOTALS ================= */
 
@@ -195,6 +207,72 @@ const Cart = ({ navigation }) => {
       fetchSummary();
     }, [])
   );
+
+
+  const handleUploadPrescription = async () => {
+    const hasPermission = await requestGalleryPermission();
+
+    if (!hasPermission) {
+      alert("Permission denied");
+      return;
+    }
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      // Open gallery
+      launchImageLibrary(
+        {
+          mediaType: 'photo',
+          quality: 0.7,
+        },
+        async (response) => {
+          if (response.didCancel) return;
+          if (response.errorCode) {
+            console.log('ImagePicker Error:', response.errorMessage);
+            return;
+          }
+
+          const image = response.assets[0];
+
+          const formData = new FormData();
+
+          formData.append('prescription', {
+            uri: image.uri,
+            type: image.type,
+            name: image.fileName || 'prescription.jpg',
+          });
+
+          console.log('Uploading...');
+
+          const res = await axios.post(
+            `${BASE_URL}order/upload-prescription`,
+            formData,
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'multipart/form-data',
+              },
+            }
+          );
+
+          console.log('Upload Response:', res.data);
+
+          if (res.data?.success) {
+            // ✅ ONLY mark uploaded
+            setIsPrescriptionUploaded(true);
+
+            // ❌ DO NOT store S3 URL
+            // setPrescriptionUrl(...) ❌ REMOVE THIS
+          }
+        }
+      );
+    } catch (error) {
+      console.log(
+        'Upload Error:',
+        error.response?.data || error.message
+      );
+    }
+  };
 
   /* ================= REMOVE ITEM ================= */
   const removeItem = async (id) => {
@@ -355,23 +433,42 @@ const Cart = ({ navigation }) => {
               <Image source={require('../assets/plus.png')} style={styles.plus} />
             </TouchableOpacity>
 
-            <View style={styles.uploadCard}>
-              <View style={styles.uploadLeft}>
-                <Image source={require('../assets/rx.png')} style={styles.rxIcon} />
-                <View>
-                  <Text style={styles.uploadTitle}>Upload your prescription</Text>
-                  <Text style={styles.uploadSub}>to place your order</Text>
+            {requiresPrescription && (
+              <View style={styles.uploadCard}>
+                <View style={styles.uploadLeft}>
+                  <Image source={require('../assets/rx.png')} style={styles.rxIcon} />
+                  <View>
+                    <Text style={styles.uploadTitle}>Upload your prescription</Text>
+                    <Text style={styles.uploadSub}>to place your order</Text>
+                  </View>
                 </View>
-              </View>
 
-              <TouchableOpacity style={styles.uploadBtn}>
-                <Image
-                  source={require('../assets/upload.png')}
-                  style={styles.uploadIcon}
-                />
-                <Text style={styles.uploadBtnText}>Upload</Text>
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  style={[
+                    styles.uploadBtn,
+                    isPrescriptionUploaded && { borderColor: '#2e7d32' }
+                  ]}
+                  onPress={handleUploadPrescription}
+                >
+                  <Image
+                    source={require('../assets/upload.png')}
+                    style={[
+                      styles.uploadIcon,
+                      isPrescriptionUploaded && { tintColor: '#2e7d32' }
+                    ]}
+                  />
+
+                  <Text
+                    style={[
+                      styles.uploadBtnText,
+                      isPrescriptionUploaded && { color: '#2e7d32' }
+                    ]}
+                  >
+                    {isPrescriptionUploaded ? 'Uploaded' : 'Upload'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
           {selectedAddress && (
@@ -433,12 +530,22 @@ const Cart = ({ navigation }) => {
           </View>
 
           {/* RIGHT SIDE BUTTON */}
+
+
           <TouchableOpacity
-            style={styles.deliveryBtn}
+            style={[
+              styles.deliveryBtn,
+              isDisabled && { backgroundColor: '#ccc' }
+            ]}
+            disabled={isDisabled}
             onPress={() => {
+              console.log("Sending prescriptionUrl:", prescriptionUrl);
               navigation.navigate('payment_method', {
                 selectedAddress: selectedAddress,
                 cartSummary: cartSummary,
+                isPrescriptionUploaded: isPrescriptionUploaded, // 👈 ADD THIS
+                requiresPrescription: requiresPrescription,
+                prescriptionUrl: prescriptionUrl,
               });
             }}
           >
@@ -462,7 +569,7 @@ const Cart = ({ navigation }) => {
               />
             </TouchableOpacity>
           </View>
-
+          {/* ALWAYS SHOW BILL */}
           <View style={styles.billRow}>
             <Text style={styles.billLabel}>Item Total</Text>
             <Text style={styles.billValue}>
@@ -487,7 +594,7 @@ const Cart = ({ navigation }) => {
           <View style={styles.billRow}>
             <Text style={styles.billLabel}>Taxes & Fee</Text>
             <Text style={styles.billValue}>
-              ₹ {cartSummary?.taxesAndFee || 0}
+              ₹ {(cartSummary?.taxesAndFee || 0).toFixed(2)}
             </Text>
           </View>
 
@@ -498,7 +605,33 @@ const Cart = ({ navigation }) => {
             </Text>
           </View>
 
-          <View style={styles.divider} />
+          {/* ✅ ONLY THIS PART CONDITIONAL */}
+          {requiresPrescription && (
+            <>
+              <View style={styles.billRow}>
+                <Text style={[styles.billLabel, { color: '#d32f2f' }]}>
+                  Prescription Required
+                </Text>
+                <Text style={[styles.billValue, { color: '#d32f2f' }]}>
+                  Yes
+                </Text>
+              </View>
+
+              <View style={styles.billRow}>
+                <Text style={styles.billLabel}>Prescription Status</Text>
+                <Text
+                  style={[
+                    styles.billValue,
+                    { color: isPrescriptionUploaded ? '#2e7d32' : '#d32f2f' }
+                  ]}
+                >
+                  {isPrescriptionUploaded ? 'Uploaded' : 'Not Uploaded'}
+                </Text>
+              </View>
+
+              <View style={styles.divider} />
+            </>
+          )}
 
           <View style={styles.billRow}>
             <Text style={[styles.billLabel, { fontWeight: 'bold' }]}>

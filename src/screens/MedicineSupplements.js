@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef,useCallback  } from 'react';
 import {
   View,
   Text,
@@ -12,12 +12,13 @@ import {
   ActivityIndicator,
   Dimensions,
 } from 'react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BASE_URL from '../constant/Url';
 import AppToast from '../components/AppTost';
+import CartBar from '../components/CartBar';
 
 const { width } = Dimensions.get('window');
 const DEFAULT_IMAGE = require('../assets/noimage.png');
@@ -127,6 +128,13 @@ const MedicinesSupplements = () => {
     item => item.category_id === activeCategory,
   );
 
+  // *********************************************************
+  useFocusEffect(
+  useCallback(() => {
+    fetchCartItems();
+  }, [])
+);
+
   const fetchProductsByCategory = async (categoryId, pageNum = 1) => {
     pageNum === 1 ? setLoading(true) : setLoadingMore(true);
 
@@ -143,6 +151,10 @@ const MedicinesSupplements = () => {
 
       const list = res.data?.data?.products || res.data?.products || res.data?.data || [];
 
+
+      console.log("product for preception", res);
+
+
       const formatted = list.map(item => ({
         id: item.id,
         retailer_product_id: item.retailer_product_id || item.id,
@@ -151,6 +163,8 @@ const MedicinesSupplements = () => {
         companyName: item.brand_name || 'N/A',
         mrp: item.mrp || 0,
         price: item.price || 0,
+        requiresPrescription: item.requires_prescription || false,
+        isLooseAvailable: item.is_loose_available || false,
         image: item.product_image
           ? {
             uri: item.product_image.startsWith('http')
@@ -348,7 +362,7 @@ const MedicinesSupplements = () => {
       setAddingId(String(item.id));
 
       const token = await AsyncStorage.getItem('token');
-      const cartItemId = cartItems[String(item.id)]?.cart_item_id;
+      const cartItemId = cartItems[String(item.retailer_product_id)]?.cart_item_id;
 
       await axios.delete(
         `${BASE_URL}user-cart/cart/item/${cartItemId}`,
@@ -359,7 +373,7 @@ const MedicinesSupplements = () => {
 
       setCartItems(prev => {
         const updated = { ...prev };
-        delete updated[String(item.id)];
+        delete updated[String(item.retailer_product_id)];
         return updated;
       });
 
@@ -528,22 +542,44 @@ const MedicinesSupplements = () => {
   };
 
   const ProductCard = ({ item }) => {
-    const isAdded = !!cartItems[String(item.id)];
-    const addedQty = cartItems[String(item.id)]?.quantity;
+    const isAdded = !!cartItems[String(item.retailer_product_id)];
+    const addedQty = cartItems[String(item.retailer_product_id)]?.quantity;
 
     return (
       <View style={styles.medicincard}>
         {/* ❤️ Wishlist Toggle */}
         <View style={styles.topRow}>
-          <View style={{ flex: 1 }} />
 
+          {/* LEFT SIDE (Prescription + Loose) */}
+          <View style={{ flexDirection: 'row', gap: 5 }}>
+
+            {item.requiresPrescription && (
+              <View style={styles.prescriptionContainer}>
+                <Image
+                  source={require('../assets/rx2.png')}
+                  style={styles.prescriptionIcon}
+                />
+              </View>
+            )}
+
+            {item.isLooseAvailable && (
+              <View style={styles.prescriptionContainer}>
+                <Image
+                  source={require('../assets/drugs.png')} // 👈 add your loose icon
+                  style={styles.prescriptionIcon}
+                />
+              </View>
+            )}
+
+          </View>
+
+          {/* RIGHT: Wishlist */}
           <TouchableOpacity
             onPress={() => handleWishlist(item)}
             style={styles.wishlistIconContainer}
           >
             <Image
               source={
-                // ⭐ CHANGE
                 wishlistItems[item.retailer_product_id]
                   ? require('../assets/Wishlist_field.png')
                   : require('../assets/wishlist.png')
@@ -551,13 +587,21 @@ const MedicinesSupplements = () => {
               style={styles.wishlistIcon}
             />
           </TouchableOpacity>
+
         </View>
 
-        <View style={styles.imageSection}>
+        <TouchableOpacity
+          style={styles.imageSection}
+          onPress={() =>
+            navigation.navigate("ProductDetails", {
+              productId: item.retailer_product_id
+            })
+          }
+        >
           <View style={styles.whiteImageContainer}>
             <Image source={item.image} style={styles.productImage} />
           </View>
-        </View>
+        </TouchableOpacity>
         <Text style={styles.productName} numberOfLines={2}>
           {item.name}
         </Text>
@@ -638,12 +682,12 @@ const MedicinesSupplements = () => {
               </View>
 
               {/* + ICON ON THE RIGHT */}
-              <TouchableOpacity
+              {/* <TouchableOpacity
                 style={styles.addButton}
                 onPress={() => console.log('Add button pressed')} // placeholder
               >
                 <Image source={require('../assets/plus.png')} style={styles.plusIcon} />
-              </TouchableOpacity>
+              </TouchableOpacity> */}
             </View>
 
             {suggestionVisible && (
@@ -710,6 +754,11 @@ const MedicinesSupplements = () => {
           )}
         </KeyboardAvoidingView>
       </SafeAreaView>
+      <CartBar
+        cartItems={cartItems}
+        products={allProducts}
+        searchResults={searchResults}
+      />
       <AppToast
         visible={toast.visible}
         type={toast.type}
@@ -809,7 +858,7 @@ const styles = StyleSheet.create({
   },
   activeCircle: { borderColor: '#0ac49bff' },
   categoryImage: { width: 70, height: 70, resizeMode: 'contain' },
-  listPadding: { paddingBottom: 20 },
+  listPadding: { paddingBottom: 100 },
   columnWrapper: { justifyContent: 'space-between', paddingHorizontal: 16 },
   medicincard: {
     backgroundColor: '#F2F2F2',
@@ -829,34 +878,11 @@ const styles = StyleSheet.create({
     // textDecorationLine: 'line-through',
     marginTop: 4,
   },
-  actionRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 6,
-    marginTop: 5,
-  },
-  actionBtn: { width: 28, height: 28 },
-  actionIcon: { width: 28, height: 28 },
 
-  iconRow: {
-    flexDirection: 'row',
-    marginTop: 6,
-    justifyContent: 'center',
-  },
-  underImageIconContainer: {
-    width: 26,
-    height: 26,
-    borderWidth: 1,
-    borderColor: '#14e7cb',
-    borderRadius: 6,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginHorizontal: 5,
-  },
   imageSection: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -33, // Pulls image up slightly to account for wishlist icon space
+    // Pulls image up slightly to account for wishlist icon space
   },
   whiteImageContainer: {
     backgroundColor: '#fff',
@@ -907,7 +933,9 @@ const styles = StyleSheet.create({
   },
   topRow: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between', // 👈 key change
+    alignItems: 'center',
+    marginBottom: 5,
   },
   wishlistIconContainer: {
     width: 30,
@@ -923,5 +951,23 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     resizeMode: 'contain',
+  },
+  prescriptionContainer: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: '#fff',
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 1,
+  },
+  prescriptionIcon: {
+    width: 18,
+    height: 18,
+    resizeMode: 'contain',
+  },
+  placeholderLeft: {
+    width: 30,
+    height: 30,
   },
 });

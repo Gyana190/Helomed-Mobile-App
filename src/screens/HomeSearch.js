@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,12 +10,17 @@ import {
   KeyboardAvoidingView,
   Platform,
   Dimensions,
+  ActivityIndicator,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import BASE_URL from '../constant/Url';
 
 const { width } = Dimensions.get('window');
 const DEFAULT_IMAGE = require('../assets/noimage.png');
+const IMAGE_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
 
 const HomeSearch = () => {
   const navigation = useNavigation();
@@ -23,31 +28,83 @@ const HomeSearch = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState(1);
   const [wishlist, setWishlist] = useState({});
+  const [suggestions, setSuggestions] = useState([]);
+  const [searchResults, setSearchResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [suggestionVisible, setSuggestionVisible] = useState(false);
+  const [searchDone, setSearchDone] = useState(false);
+  const [pharmacies, setPharmacies] = useState([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  const pharmacies = [
-    {
-      id: 101,
-      name: 'Apollo Pharmacy',
-      rating: 4.4,
-      reviews: '(79k)',
-      category: 'Pets Pharmaceuticals',
-      distance: '10-15 mins',
-      location: '1.5km',
-      image: DEFAULT_IMAGE,
-      isOpen: true,
-    },
-    {
-      id: 102,
-      name: 'MedPlus Pharmacy',
-      rating: 4.6,
-      reviews: '(45k)',
-      category: 'Pets Pharmaceuticals',
-      distance: '8-12 mins',
-      location: '1.2km',
-      image: DEFAULT_IMAGE,
-      isOpen: true,
-    },
-  ];
+  const searchTimeout = useRef(null);
+
+  // const pharmacies = [
+  //   {
+  //     id: 101,
+  //     name: 'Apollo Pharmacy',
+  //     rating: 4.4,
+  //     reviews: '(79k)',
+  //     address: 'Bagadaga Bhubaneswar',
+  //     category: 'Pets Pharmaceuticals',
+  //     distance: '10-15 mins',
+  //     location: '1.5km',
+  //     image: DEFAULT_IMAGE,
+  //     isOpen: true,
+
+  //     products: [
+  //       {
+  //         id: 1,
+  //         name: 'Paracetamol 500mg',
+  //         composition: 'Pain Relief',
+  //         companyName: 'Cipla',
+  //         mrp: 120,
+  //         price: 95,
+  //         image: DEFAULT_IMAGE,
+  //         storeName: 'Apollo Store',
+  //       },
+  //       {
+  //         id: 2,
+  //         name: 'Vitamin C Tablets',
+  //         composition: 'Immunity Booster',
+  //         companyName: 'Himalaya',
+  //         mrp: 200,
+  //         price: 150,
+  //         image: DEFAULT_IMAGE,
+  //         storeName: 'Apollo Store',
+  //       },
+  //     ],
+  //   },
+
+  //   {
+  //     id: 102,
+  //     name: 'MedPlus Pharmacy',
+  //     rating: 4.6,
+  //     reviews: '(45k)',
+  //     address: 'Patia Bhubaneswar',
+  //     category: 'Pets Pharmaceuticals',
+  //     distance: '8-12 mins',
+  //     location: '1.2km',
+  //     image: DEFAULT_IMAGE,
+  //     isOpen: true,
+
+  //     products: [
+  //       {
+  //         id: 3,
+  //         name: 'Dolo 650',
+  //         composition: 'Fever',
+  //         companyName: 'Micro Labs',
+  //         mrp: 150,
+  //         price: 110,
+  //         image: DEFAULT_IMAGE,
+  //         storeName: 'MedPlus',
+  //       },
+  //     ],
+  //   },
+  // ];
+
+
 
   const products = [
     {
@@ -74,6 +131,199 @@ const HomeSearch = () => {
     },
   ];
 
+  const fetchRetailers = async (pageNumber = 1) => {
+    if (loadingMore) return;
+
+    try {
+      if (pageNumber === 1) setLoading(true);
+      else setLoadingMore(true);
+
+      const token = await AsyncStorage.getItem('token');
+
+      const res = await axios.get(
+        `${BASE_URL}user-search/retailers?page=${pageNumber}&limit=10`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      const list = res.data?.data?.retailers || [];
+
+      const formatted = list.map(item => ({
+        id: item.id,
+        name: item.shop_name,
+        address: item.full_address,
+        phone: item.phone,
+        image: item.shop_photo
+          ? { uri: IMAGE_BASE_URL + item.shop_photo }
+          : DEFAULT_IMAGE,
+        rating: 4.2,
+        reviews: "(0)",
+        distance: "N/A",
+        location: "N/A",
+      }));
+
+      // 🔥 KEY CHANGE: append instead of replace
+      if (pageNumber === 1) {
+        setPharmacies(formatted);
+      } else {
+        setPharmacies(prev => [...prev, ...formatted]);
+      }
+
+      // ✅ stop if no more data
+      if (list.length < 10) {
+        setHasMore(false);
+      }
+
+    } catch (error) {
+      console.log("Retailer list error:", error);
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  };
+
+  React.useEffect(() => {
+    fetchRetailers();
+  }, []);
+
+
+  const loadMore = () => {
+    if (!hasMore || loadingMore || loading) return;
+
+    const nextPage = page + 1;
+    setPage(nextPage);
+    fetchRetailers(nextPage);
+  };
+  // **************************************************************************
+
+  const fetchSuggestions = async (query) => {
+    if (!query.trim()) {
+      setSuggestions([]);
+      setSuggestionVisible(false);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      const res = await axios.get(
+        `${BASE_URL}user-search/search-suggestions`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          params: { q: query },
+        }
+      );
+
+      const list = res.data?.data?.suggestions || [];
+      console.log("suggestion response", res);
+
+      setSuggestions(list);
+      setSuggestionVisible(true);
+    } catch (e) {
+      console.log("Suggestion error:", e);
+    } finally {
+      setLoading(false);
+    }
+  };
+  // ************************************************************************
+
+
+  const fetchSearchResults = async (query) => {
+    setLoading(true);
+
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      const res = await axios.get(`${BASE_URL}user-search/search`, {
+        headers: { Authorization: `Bearer ${token}` },
+        params: { q: query, page: 1, limit: 10 },
+      });
+
+      const results = res.data?.data?.results?.data || [];
+      const type = res.data?.data?.results?.type;
+      console.log("search response", res);
+
+      // ✅ If RETAILER → format pharmacy data
+      if (type === "RETAILER") {
+        const formatted = results.map(item => ({
+          id: item.retailer_id,
+          name: item.shop_name,
+          address: item.full_address,
+          phone: item.phone,
+          image: item.shop_photo
+            ? { uri: item.shop_photo }
+            : DEFAULT_IMAGE,
+          rating: 4.2, // optional static
+          reviews: "(0)",
+          distance: "N/A",
+          location: "N/A",
+        }));
+
+        setSearchResults(formatted);
+        setActiveCategory(1); // 👉 switch to Pharmacy tab
+      }
+      // ✅ PRODUCT SEARCH (🔥 THIS IS NEW)
+      else if (type === "PRODUCT") {
+        const formatted = results.map(item => ({
+          id: item.product_id,
+          name: item.product_name,
+          composition: "N/A", // not in API
+          companyName: "N/A",
+          mrp: item.price,
+          price: item.price,
+          image: item.product_image
+            ? { uri: IMAGE_BASE_URL + item.product_image }
+            : DEFAULT_IMAGE,
+          storeName: item.shop_name,
+        }));
+
+        setSearchResults(formatted);
+        setActiveCategory(2); // 👉 switch to Product tab
+      }
+      setSearchDone(true);
+
+    } catch (e) {
+      console.log("Search error:", e);
+    } finally {
+      setLoading(false);
+    }
+  };
+  // ************************************************************************
+
+  const handleSearchChange = text => {
+    setSearchQuery(text);
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+
+    if (text.trim().length > 0) {
+      setSuggestionVisible(true);
+
+      searchTimeout.current = setTimeout(() => {
+        fetchSuggestions(text);
+        fetchSearchResults(text);
+        setSearchDone(true);
+      }, 400);
+    } else {
+      setSuggestionVisible(false);
+      setSuggestions([]);
+      setSearchResults([]);
+      setSearchDone(false);
+    }
+  };
+  // ************************************************************************
+
+  const handleSuggestionClick = name => {
+    setSearchQuery(name);
+    setSuggestions([]);
+    setSuggestionVisible(false);
+    setSearchDone(true);
+    fetchSearchResults(name);
+  };
+
+
+
+
   const toggleWishlist = (item) => {
     setWishlist(prev => {
       const updated = { ...prev };
@@ -87,7 +337,15 @@ const HomeSearch = () => {
   };
 
   const PharmacyCard = ({ item }) => (
-    <TouchableOpacity style={styles.pharmacyCard}>
+    <TouchableOpacity
+      style={styles.pharmacyCard}
+      onPress={() =>
+        navigation.navigate('PharmacyDetails', {
+          retailerId: item.id || item.retailer_id,
+          pharmacy: item,
+        })
+      }
+    >
       <Image source={item.image} style={styles.pharmacyImage} />
 
       <View style={styles.pharmacyInfo}>
@@ -97,7 +355,7 @@ const HomeSearch = () => {
           <Text style={styles.ratingText}>⭐ {item.rating} {item.reviews}</Text>
         </View>
 
-        <Text style={styles.categoryText}>{item.category}</Text>
+        <Text style={styles.categoryText}>{item.address}</Text>
 
         <View style={styles.locationRow}>
           <Text style={styles.deliveryTime}>{item.distance} • {item.location}</Text>
@@ -122,9 +380,9 @@ const HomeSearch = () => {
             source={
               isWishlisted
                 ? require('../assets/Wishlist_field.png')
-                : require('../assets/wishlist.png')
+                : require('../assets/wishlist_icon.png')
             }
-            style={styles.wishlistIcon}
+            style={styles.wishlistIcon} resizeMode='contain'
           />
         </TouchableOpacity>
 
@@ -167,24 +425,40 @@ const HomeSearch = () => {
           <View style={styles.searchRow}>
             <View style={styles.searchBarContainer}>
               <Image source={require('../assets/search.png')} style={styles.searchIcon} />
+
               <TextInput
                 style={styles.searchInput}
                 placeholder="Search here..."
                 placeholderTextColor="#999"
                 value={searchQuery}
-                onChangeText={setSearchQuery}
+                onChangeText={handleSearchChange}
+              />
+
+              {loading && <ActivityIndicator size="small" color="#276D94" />}
+            </View>
+          </View>
+
+          {/* ✅ MOVE DROPDOWN HERE */}
+          {suggestionVisible && suggestions.length > 0 && (
+            <View style={styles.suggestionDropdown}>
+              <FlatList
+                keyboardShouldPersistTaps="handled"
+                data={suggestions}
+                keyExtractor={(item, index) =>
+                  item?.id ? item.id.toString() : index.toString()
+                }
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={styles.suggestionItem}
+                    onPress={() => handleSuggestionClick(item)}
+                  >
+                    <Text style={styles.suggestionText}>{item}</Text>
+                  </TouchableOpacity>
+                )}
               />
             </View>
-
-            <TouchableOpacity
-              style={styles.addButton}
-              onPress={() => navigation.navigate('ProductDetails')}
-            >
-              <Image source={require('../assets/plus.png')} style={styles.plusIcon} />
-            </TouchableOpacity>
-          </View>
+          )}
         </View>
-
         {/* TOP TABS */}
         <View style={styles.topTabWrapper}>
           <TouchableOpacity
@@ -221,12 +495,34 @@ const HomeSearch = () => {
         {/* Product List */}
         <FlatList
           key={activeCategory}
-          data={activeCategory === 1 ? pharmacies : products}
-          renderItem={({ item }) => activeCategory === 1 ? <PharmacyCard item={item} /> : <ProductCard item={item} />}
-          keyExtractor={(item) => item.id.toString()}
+          data={activeCategory === 1 ? (searchDone ? searchResults : pharmacies) : (searchDone ? searchResults : [])}
+          renderItem={({ item }) =>
+            activeCategory === 1 ? <PharmacyCard item={item} /> : <ProductCard item={item} />
+          }
+          keyExtractor={(item, index) =>
+            item?.id ? item.id.toString() : index.toString()
+          }
           numColumns={activeCategory === 1 ? 1 : 2}
           contentContainerStyle={styles.listPadding}
           columnWrapperStyle={activeCategory === 2 ? styles.columnWrapper : null}
+
+          // 🔥 ADD THESE
+          onEndReached={activeCategory === 1 ? loadMore : null}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={
+            loadingMore ? <ActivityIndicator size="small" color="#276D94" /> : null
+          }
+          ListEmptyComponent={
+            activeCategory === 2 && !loading ? (
+              <View style={styles.emptyState}>
+                <Image
+                  source={require('../assets/medicinseseach.jpg')} // 🔹 your custom image
+                  style={styles.emptyImage}
+                />
+                <Text style={styles.emptyText}>Search your product here</Text>
+              </View>
+            ) : null
+          }
         />
 
       </KeyboardAvoidingView>
@@ -400,21 +696,23 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     elevation: 5,
   },
-  wishlistIcon: { width: 18, height: 18, tintColor: '#ff3b5c' },
+  wishlistIcon: { width: 20, height: 20, },
 
   // SUGGESTION DROPDOWN
   suggestionDropdown: {
+    position: 'absolute',   // ✅ important
+    top: 65,
+    left: 0,
+    right: 0,
     height: 400,
     backgroundColor: '#fff',
     borderRadius: 15,
     borderWidth: 1,
     borderColor: '#A8C9DA',
     elevation: 10,
-    shadowColor: '#000',
+    zIndex: 9999,
+    overflow: 'hidden',
     shadowOpacity: 0.2,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 5 },
-    marginTop: 10,
   },
   suggestionItem: {
     paddingVertical: 15,
@@ -455,5 +753,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#276D94',
     borderRadius: 2,
   },
-
+  emptyState: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 50,
+  },
+  emptyImage: {
+    width: 150,
+    height: 150,
+    resizeMode: 'contain',
+    marginBottom: 2,
+  },
+  emptyText: {
+    fontSize: 16,
+    color: '#999',
+    textAlign: 'center',
+  },
 });

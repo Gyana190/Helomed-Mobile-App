@@ -36,40 +36,96 @@ const Login = ({ navigation }) => {
     setToastVisible(true);
   };
 
-  const sendOtp = async (numeric) => {
-    setLoading(true);
+  // const sendOtp = async (numeric) => {
+  //   setLoading(true);
 
-    try {
-      const response = await axios.post(
-        `${BASE_URL}user/send-otp`,
-        { phone: numeric },
-        { headers: { 'Content-Type': 'application/json' } },
+  //   try {
+  //     const response = await axios.post(
+  //       `${BASE_URL}user/send-otp`,
+  //       { phone: numeric },
+  //       { headers: { 'Content-Type': 'application/json' } },
+  //     );
+
+  //     console.log('FULL RESPONSE:', response.data);
+
+  //     if (response?.data?.success === true) {
+  //       // Show toast first
+  //       showToast('success', 'OTP Sent', 'OTP has been sent successfully!');
+
+  //       // Navigate after toast disappears
+  //       const navigateAfterToast = () => {
+  //         setToastVisible(false); // hide the toast
+  //         navigation.navigate('Loginverification', { phone: numeric });
+  //       };
+
+  //       // Override onHide temporarily
+  //       setTimeout(navigateAfterToast, 1500); // match AppToast hide duration
+
+  //     } else {
+  //       showToast('error', 'Invalid Number', 'Enter a valid phone number');
+  //     }
+  //   } catch (error) {
+  //     showToast('error', 'Invalid Number', 'Enter a valid phone number');
+  //   } finally {
+  //     setLoading(false);
+  //   }
+  // };
+
+const sendOtp = async (numeric) => {
+  setLoading(true);
+
+  try {
+    const response = await axios.post(
+      `${BASE_URL}user/send-otp`,
+      { phone: numeric },
+      { headers: { 'Content-Type': 'application/json' } },
+    );
+
+    console.log('FULL RESPONSE:', response.data);
+
+    if (response?.data?.success === true) {
+
+      showToast('success', 'OTP Sent', 'OTP has been sent successfully!');
+
+      setTimeout(() => {
+        setToastVisible(false);
+        navigation.navigate('Loginverification', { phone: numeric });
+      }, 1500);
+
+    } 
+    
+    // ❗ USER NOT REGISTERED
+    else if (response?.data?.message === "User not found") {
+
+      showToast(
+        'error',
+        'Account Not Found',
+        'Please signup first'
       );
 
-      console.log('FULL RESPONSE:', response.data);
-
-      if (response?.data?.success === true) {
-        // Show toast first
-        showToast('success', 'OTP Sent', 'OTP has been sent successfully!');
-
-        // Navigate after toast disappears
-        const navigateAfterToast = () => {
-          setToastVisible(false); // hide the toast
-          navigation.navigate('Loginverification', { phone: numeric });
-        };
-
-        // Override onHide temporarily
-        setTimeout(navigateAfterToast, 1500); // match AppToast hide duration
-
-      } else {
-        showToast('error', 'Invalid Number', 'Enter a valid phone number');
-      }
-    } catch (error) {
-      showToast('error', 'Invalid Number', 'Enter a valid phone number');
-    } finally {
-      setLoading(false);
+    } 
+    
+    else {
+      showToast(
+        'error',
+        'Invalid Number',
+        'Enter a valid phone number'
+      );
     }
-  };
+
+  } catch (error) {
+    console.log(error);
+
+    showToast(
+      'error',
+      'Login Failed',
+      'Please signup first'
+    );
+
+  } finally {
+    setLoading(false);
+  }
+};
 
   const handlePhoneChange = text => {
     const numeric = text.replace(/[^0-9]/g, '');

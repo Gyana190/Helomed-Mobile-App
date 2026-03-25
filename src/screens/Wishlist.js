@@ -7,6 +7,7 @@ import BASE_URL from '../constant/Url';
 
 
 const DEFAULT_IMAGE = require('../assets/noimage.png');
+const S3_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
 
 
 
@@ -14,7 +15,136 @@ const Wishlist = ({ navigation }) => {
   const [wishlistItems, setWishlistItems] = useState({});
   const [wishlistProducts, setWishlistProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [cartItems, setCartItems] = useState({});
+  const [addingId, setAddingId] = useState(null);
 
+
+
+  const getImageUrl = (path) => {
+    if (!path) return null;
+    return path.startsWith('http') ? path : `${S3_BASE_URL}${path}`;
+  };
+
+
+  // ***********************************************************************
+  const fetchCartItems = async () => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      const response = await axios.get(
+        `${BASE_URL}user-cart/cart`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      const itemsByRetailer = response.data?.data?.items_by_retailer || {};
+      const flatItems = Object.values(itemsByRetailer).flat();
+
+      const cartMap = {};
+
+      flatItems.forEach(item => {
+        const pid =
+          item.product_id ??
+          item.product?.id ??
+          item.product?.product_id;
+
+        if (pid !== undefined && pid !== null) {
+          cartMap[String(pid)] = {
+            cart_item_id: item.id,
+            quantity: item.quantity,
+          };
+        }
+      });
+
+      setCartItems(cartMap);
+
+    } catch (error) {
+      console.log("Fetch Cart Error:", error);
+    }
+  };
+  // *************************************************
+
+ const handleAddToCart = async (item) => {
+  try {
+    const productId = String(
+      item.product.retailer_product_id || item.product.id
+    );
+
+    setAddingId(productId);
+
+    const token = await AsyncStorage.getItem('token');
+
+    const response = await axios.post(
+      `${BASE_URL}user-cart/cart`,
+      {
+        retailer_product_id: productId,
+        quantity: 1,
+      },
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+
+    const cartData = response.data.data;
+
+    setCartItems(prev => ({
+      ...prev,
+      [productId]: {
+        cart_item_id: cartData.cart_item_id,
+        quantity: cartData.quantity,
+      }
+    }));
+
+  } catch (error) {
+    console.log("Add Cart Error:", error);
+  } finally {
+    setAddingId(null);
+  }
+};
+
+
+  // *********************************************************************
+
+ const handleRemoveFromCart = async (item) => {
+  try {
+    const productId = String(
+      item.product.retailer_product_id || item.product.id
+    );
+
+    setAddingId(productId);
+
+    const token = await AsyncStorage.getItem('token');
+
+    const cartItemId = cartItems[productId]?.cart_item_id;
+
+    await axios.delete(
+      `${BASE_URL}user-cart/cart/item/${cartItemId}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+
+    setCartItems(prev => {
+      const updated = { ...prev };
+      delete updated[productId];
+      return updated;
+    });
+
+  } catch (error) {
+    console.log("Remove Cart Error:", error);
+  } finally {
+    setAddingId(null);
+  }
+};
+
+
+  useEffect(() => {
+    fetchWishlistItems();
+    fetchCartItems(); // ✅ ADD THIS
+  }, []);
+
+  // *************************************************************
 
   const removeFromWishlist = async (savedProductId) => {
     try {
@@ -77,12 +207,14 @@ const Wishlist = ({ navigation }) => {
     }
   };
 
-  useEffect(() => {
-    fetchWishlistItems();
-  }, []);
-
   const ProductCard = ({ item }) => {
     const product = item.product;
+     const productId = String(
+    product.retailer_product_id || product.id
+  );
+
+  const isAdded = !!cartItems[productId];
+  const addedQty = cartItems[productId]?.quantity;
 
     return (
       <View style={styles.medicincard}>
@@ -103,7 +235,14 @@ const Wishlist = ({ navigation }) => {
 
         <View style={styles.imageSection}>
           <View style={styles.whiteImageContainer}>
-            <Image source={DEFAULT_IMAGE} style={styles.productImage} />
+            <Image
+              source={
+                getImageUrl(product?.product_image)
+                  ? { uri: getImageUrl(product?.product_image) }
+                  : DEFAULT_IMAGE
+              }
+              style={styles.productImage}
+            />
           </View>
         </View>
 
@@ -123,10 +262,26 @@ const Wishlist = ({ navigation }) => {
           <Text style={styles.priceMain}>₹{product.price}</Text>
         </View>
 
-        <TouchableOpacity style={styles.cartButton}>
-          <Text style={styles.cartButtonText}>Add To Cart</Text>
+        <TouchableOpacity
+          style={[
+            styles.cartButton,
+            isAdded && { backgroundColor: "#28a745" }
+          ]}
+          onPress={() =>
+            isAdded
+              ? handleRemoveFromCart(item)
+              : handleAddToCart(item)
+          }
+          disabled={addingId === productId}
+        >
+          {addingId === productId ?  (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (
+            <Text style={styles.cartButtonText}>
+              {isAdded ? 'In Cart' : 'Add To Cart'}
+            </Text>
+          )}
         </TouchableOpacity>
-
       </View>
     );
   };

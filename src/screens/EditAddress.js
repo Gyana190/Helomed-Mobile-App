@@ -10,6 +10,7 @@ import {
   Alert,
   Image,
   KeyboardAvoidingView,
+  Linking,
 } from 'react-native';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import Geolocation from '@react-native-community/geolocation';
@@ -90,36 +91,73 @@ const EditAddress = ({ onSave, onClose, hideTypeSelection = false }) => {
   };
 
   // ---------------- CURRENT LOCATION ----------------
-  const getCurrentLocation = async () => {
-    if (Platform.OS === 'android') {
-      const granted = await PermissionsAndroid.request(
-        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-      );
-      if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-        Alert.alert('Permission Denied');
-        return;
-      }
-    }
-
-    Geolocation.getCurrentPosition(
-      position => {
-        const { latitude, longitude } = position.coords;
-
-        const region = {
-          latitude,
-          longitude,
-          latitudeDelta: 0.01,
-          longitudeDelta: 0.01,
-        };
-
-        mapRef.current?.animateToRegion(region, 1000);
-        setLocation(region);
-        reverseGeocode(latitude, longitude);
-      },
-      error => console.log(error),
-      { enableHighAccuracy: true, maximumAge: 10000 },
+ const getCurrentLocation = async () => {
+  if (Platform.OS === 'android') {
+    const granted = await PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
     );
-  };
+
+    if (granted === PermissionsAndroid.RESULTS.GRANTED) {
+      // ✅ Permission granted → get location
+      fetchLocation();
+    } 
+    else if (granted === PermissionsAndroid.RESULTS.DENIED) {
+      // ❗ User denied (can ask again)
+      Alert.alert(
+        'Permission Required',
+        'Location permission is required to fetch your address.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Try Again', onPress: getCurrentLocation },
+        ]
+      );
+    } 
+    else if (granted === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+      // 🚨 User selected "Don't ask again"
+      Alert.alert(
+        'Permission Blocked',
+        'Please enable location permission from settings.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Open Settings',
+            onPress: () => {
+              Linking.openSettings(); // 🔥 important
+            },
+          },
+        ]
+      );
+    }
+  } else {
+    fetchLocation(); // iOS
+  }
+};
+
+
+const fetchLocation = () => {
+  Geolocation.getCurrentPosition(
+    position => {
+      const { latitude, longitude } = position.coords;
+
+      const region = {
+        latitude,
+        longitude,
+        latitudeDelta: 0.01,
+        longitudeDelta: 0.01,
+      };
+
+      mapRef.current?.animateToRegion(region, 1000);
+      setLocation(region);
+      reverseGeocode(latitude, longitude);
+    },
+    error => {
+      console.log(error);
+      Alert.alert('Error', 'Unable to fetch location');
+    },
+    { enableHighAccuracy: true, maximumAge: 10000 },
+  );
+};
+
 
   useEffect(() => {
     getCurrentLocation();

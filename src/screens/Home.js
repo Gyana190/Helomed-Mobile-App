@@ -16,7 +16,9 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BASE_URL from '../constant/Url';
 import { useFocusEffect } from '@react-navigation/native';
-
+import { io } from "socket.io-client";
+import { launchImageLibrary } from 'react-native-image-picker';
+import { requestGalleryPermission } from '../components/Permission';
 
 const { width } = Dimensions.get('window');
 
@@ -175,17 +177,45 @@ const Home = ({ navigation }) => {
   const [categories, setCategories] = useState([]);
   const [cartCount, setCartCount] = useState(0);
   const [wishlistCount, setWishlistCount] = useState(0);
+  const [isUploaded, setIsUploaded] = useState(false);
+  const [prescriptionUrl, setPrescriptionUrl] = useState(null);
+  const [defaultAddress, setDefaultAddress] = useState(null);
 
-  useEffect(() => {
-    fetchCategories();
-  }, []);
 
-  useFocusEffect(
-    React.useCallback(() => {
-      fetchCartCount();
-      fetchWishlistCount();
-    }, [])
-  );
+
+  // *******************************************
+
+  const fetchDefaultAddress = async () => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.get(
+        `https://helo.thynxai.cloud/user-address/address`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const addressList = response.data?.data || [];
+
+      // ✅ Find default address
+      const defaultAddr = addressList.find(item => item.is_default);
+
+      if (defaultAddr) {
+        setDefaultAddress(defaultAddr);
+      }
+
+    } catch (error) {
+      console.log(
+        "❌ Address fetch error:",
+        error.response?.data || error.message
+      );
+    }
+  };
+  // *********************************************
 
   const fetchCategories = async () => {
     console.log("HYYYY");
@@ -224,7 +254,74 @@ const Home = ({ navigation }) => {
       );
     }
   };
+  // ***************************************************
 
+  useEffect(() => {
+    fetchCategories();
+    fetchDefaultAddress();
+  }, []);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchCartCount();
+      fetchWishlistCount();
+      fetchDefaultAddress();
+    }, [])
+  );
+  // *******************************************************************
+
+  const handleUploadPrescription = async () => {
+    const hasPermission = await requestGalleryPermission();
+
+    if (!hasPermission) {
+      alert("Permission denied");
+      return;
+    }
+
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      launchImageLibrary(
+        {
+          mediaType: 'photo',
+          quality: 0.7,
+        },
+        async (response) => {
+          if (response.didCancel) return;
+          if (response.errorCode) return;
+
+          const image = response.assets[0];
+
+          const formData = new FormData();
+
+          formData.append('prescription', {
+            uri: image.uri,
+            type: image.type,
+            name: image.fileName || 'prescription.jpg',
+          });
+
+          const res = await axios.post(
+            `https://helo.thynxai.cloud/user/upload-prescription`,
+            formData,
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'multipart/form-data',
+              },
+            }
+          );
+
+          if (res.data?.success) {
+            setIsUploaded(true); // ✅ only mark uploaded
+          }
+        }
+      );
+    } catch (error) {
+      console.log(error);
+    }
+  };
+
+  // @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 
   const fetchWishlistCount = async () => {
     try {
@@ -254,7 +351,7 @@ const Home = ({ navigation }) => {
     }
   };
 
-
+  // ##########################################################################
 
 
   // ✅ ADDED FUNCTION
@@ -287,6 +384,8 @@ const Home = ({ navigation }) => {
     }
   };
 
+  // ******************************************************************
+
   const addToCart = async (retailerProductId) => {
     try {
       const token = await AsyncStorage.getItem('token');
@@ -318,6 +417,60 @@ const Home = ({ navigation }) => {
     }
   };
 
+  //   useEffect(() => {
+  //   let socket;
+
+  //   const connectSocket = async () => {
+  //     try {
+  //       const rawToken = await AsyncStorage.getItem("token");
+  //       if (!rawToken) return;
+
+  //       const cleanToken = rawToken.replace(/"/g, "").trim();
+
+  //       socket = io("https://helo.thynxai.cloud", {
+  //         transports: ["websocket"],
+  //         auth: {
+  //           token: cleanToken,
+  //         },
+  //         reconnection: true,
+  //         reconnectionDelay: 1000,
+  //       });
+
+  //       socket.on("connect", () => {
+  //         console.log("✅ User joined socket room from HOME:", socket.id);
+  //       });
+
+  //       socket.on("order_placed", (payload) => {
+  //         console.log("📦 Order placed event:", payload);
+  //       });
+
+  //       socket.on("order_status_updated", (payload) => {
+  //         console.log("📊 Order status updated:", payload);
+  //       });
+
+  //       socket.on("payment_status_updated", (payload) => {
+  //         console.log("💳 Payment updated:", payload);
+  //       });
+
+  //       socket.on("connect_error", (err) => {
+  //         console.log("❌ Socket error:", err.message);
+  //       });
+
+  //     } catch (error) {
+  //       console.log("Socket setup error:", error);
+  //     }
+  //   };
+
+  //   connectSocket();
+
+  //   return () => {
+  //     if (socket) {
+  //       socket.disconnect();
+  //       console.log("🔌 Socket disconnected from HOME");
+  //     }
+  //   };
+  // }, []);
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: '#fff' }}
@@ -327,12 +480,21 @@ const Home = ({ navigation }) => {
       <LinearGradient colors={['#E2F8FB', '#AAD4DB']} style={styles.container}>
         {/* ===== Header ===== */}
         <View style={styles.header}>
-          <View style={styles.locationRow}>
-            <Image
-              source={require('../assets/location.png')}
-              style={styles.locationIcon}
-            />
-            <Text style={styles.locationText}>Hansapal</Text>
+          <View style={{ marginTop: 2 }}>
+            <View style={styles.locationRow}>
+              <Image
+                source={require('../assets/location.png')}
+                style={styles.locationIcon}
+              />
+
+              {/* 🔥 NEW INLINE TEXT */}
+              <Text style={styles.locationText}>
+                Home{'\n '}
+                {defaultAddress
+                  ? `${defaultAddress.landmark}, ${defaultAddress.pincode}`
+                  : 'Fetching location...'}
+              </Text>
+            </View>
           </View>
 
           <View style={styles.headerIcons}>
@@ -452,16 +614,32 @@ const Home = ({ navigation }) => {
             />
             <View>
               <Text style={styles.uploadTitle}>Upload your prescription</Text>
-              <Text style={styles.uploadSub}>to place your order</Text>
+              <Text style={styles.uploadSub}>to track your helth record</Text>
             </View>
           </View>
 
-          <TouchableOpacity style={styles.uploadBtn}>
+          <TouchableOpacity
+            style={[
+              styles.uploadBtn,
+              isUploaded && { borderColor: '#2e7d32' }
+            ]}
+            onPress={handleUploadPrescription}
+          >
             <Image
               source={require('../assets/upload.png')}
-              style={styles.uploadBtnIcon}
+              style={[
+                styles.uploadBtnIcon,
+                isUploaded && { tintColor: '#2e7d32' } // ✅ make icon green
+              ]}
             />
-            <Text style={styles.uploadBtnText}>Upload</Text>
+            <Text
+              style={[
+                styles.uploadBtnText,
+                isUploaded && { color: '#2e7d32' }
+              ]}
+            >
+              {isUploaded ? 'Uploaded' : 'Upload'}
+            </Text>
           </TouchableOpacity>
         </View>
       </LinearGradient>
@@ -984,15 +1162,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 40,
   },
-  iconWrapper: { alignItems: 'flex-end', marginLeft: 14 },
+  iconWrapper: { alignItems: 'flex-end', marginLeft: 10 },
   input: { color: '#000', flex: 1, fontSize: 14 },
   locationIcon: { height: 22, width: 22 },
-  locationRow: { alignItems: 'center', flexDirection: 'row', marginTop: 20 },
+  locationRow: { alignItems: 'center', flexDirection: 'row', marginTop: 10 },
   locationText: {
     color: '#1E1E1E',
-    fontSize: 16,
+    fontSize: 10,
     fontWeight: '600',
-    marginLeft: 6,
+    marginLeft: 50,
+    lineHeight: 14,
   },
   mrp: {
     color: '#888',
@@ -1077,11 +1256,11 @@ const styles = StyleSheet.create({
   searchBox: {
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    borderRadius: 35,
     flexDirection: 'row',
     marginTop: 18,
     paddingHorizontal: 10,
-    paddingVertical: 22,
+    paddingVertical: 20,
   },
   searchIcon: { height: 22, marginRight: 8, width: 18 },
   sectionContainer: { marginVertical: 20, backgroundColor: '#ffffff' },
@@ -1159,7 +1338,7 @@ const styles = StyleSheet.create({
   },
   uploadIcon: { height: 22, marginRight: 12, width: 22 },
   uploadLeft: { alignItems: 'center', flex: 1, flexDirection: 'row' },
-  uploadSub: { color: '#7A7A7A', fontSize: 12 },
+  uploadSub: { color: '#7A7A7A', fontSize: 12, marginTop: 9},
   uploadTitle: { color: '#1E1E1E', fontSize: 14, fontWeight: '600' },
   userInfo: { alignItems: 'center', flexDirection: 'row' },
   userName: { color: '#333', fontSize: 14 },
@@ -1177,4 +1356,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
   },
   footerImage: { width: '100%', height: '100%' },
+  homeTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1E1E1E',
+    marginBottom: 4,
+  },
+  locationText: {
+    color: '#1E1E1E',
+    fontSize: 11,   // 👈 smaller font
+    fontWeight: '500',
+    marginLeft: 6,
+  },
 });

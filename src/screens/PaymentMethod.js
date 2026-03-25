@@ -12,22 +12,27 @@ import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/nativ
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BASE_URL from '../constant/Url';
+import RazorpayCheckout from 'react-native-razorpay';
 
 const PaymentMethod = () => {
     const route = useRoute();
     const navigation = useNavigation();
 
-   const { selectedAddress, cartSummary } = route.params || {};
+    const { selectedAddress, cartSummary, isPrescriptionUploaded, requiresPrescription, prescriptionUrl } = route.params || {};
 
     const [selectedPayment, setSelectedPayment] = useState(null);
     const [isChecked, setIsChecked] = useState(false);
     const [loading, setLoading] = useState(false);
 
 
-    console.log("hgghffghg", cartSummary);
 
+
+    console.log("hgghffghg", cartSummary);
+    console.log("Received URL:", prescriptionUrl);
 
     const placeOrder = async () => {
+        if (loading) return;
+
         try {
             if (!selectedAddress?.id) {
                 alert("Please select delivery address");
@@ -40,8 +45,8 @@ const PaymentMethod = () => {
             }
 
             const token = await AsyncStorage.getItem('token');
+            setLoading(true);
 
-            // ✅ Decide payment mode
             const paymentMode = selectedPayment === 'cod' ? 1 : 2;
 
             const response = await axios.post(
@@ -49,6 +54,7 @@ const PaymentMethod = () => {
                 {
                     address_id: selectedAddress.id,
                     payment_mode: paymentMode,
+                    prescription: prescriptionUrl || null,
                 },
                 {
                     headers: {
@@ -57,20 +63,76 @@ const PaymentMethod = () => {
                 }
             );
 
-            console.log("Order Response:", response.data);
+            const orderData = response.data?.data[0];
+            const razorpay = orderData?.razorpay_order;
 
-            navigation.replace('order_placed', {
-                orderData: response.data?.data,
-            });
+            if (paymentMode === 1) {
+                navigation.replace('order_placed', { orderData });
+                return;
+            }
+
+            if (!razorpay?.razorpay_order_id) {
+                alert("Payment initialization failed");
+                return;
+            }
+
+            const options = {
+                description: 'Order Payment',
+                currency: razorpay.currency,
+                key: razorpay.key_id,
+                amount: razorpay.amount,
+                name: 'Helomed',
+                order_id: razorpay.razorpay_order_id,
+                prefill: {
+                    email: 'test@gmail.com',
+                    contact: '9999999999',
+                    name: 'Customer',
+                },
+                theme: { color: '#1f6fae' },
+            };
+
+            RazorpayCheckout.open(options)
+                .then(async (data) => {
+                    try {
+                        const token = await AsyncStorage.getItem('token');
+
+                        await axios.post(
+                            `${BASE_URL}order/${orderData.id}/payment`,
+                            {
+                                payment_id: data.razorpay_payment_id,
+                                payment_signature: data.razorpay_signature,
+                            },
+                            {
+                                headers: {
+                                    Authorization: `Bearer ${token}`,
+                                },
+                            }
+                        );
+
+                        navigation.replace('order_placed', {
+                            orderData,
+                            paymentId: data.razorpay_payment_id,
+                        });
+
+                    } catch (err) {
+                        console.log("Verification Failed:", err.response?.data || err.message);
+                        alert("Payment verification failed");
+                    }
+                })
+                .catch((error) => {
+                    console.log("Razorpay Error:", error);
+
+                    if (error?.description !== 'Payment cancelled by user') {
+                        alert("Payment failed");
+                    }
+                });
 
         } catch (error) {
-            console.log(
-                "Checkout Error:",
-                error.response?.data || error.message
-            );
+            console.log("Checkout Error:", error.response?.data || error.message);
+        } finally {
+            setLoading(false);
         }
     };
-
     const itemTotal = cartSummary?.subtotal ?? 0;
     const mrpTotal = cartSummary?.totalMRP ?? 0;
     const totalSave = cartSummary?.discount ?? 0;
@@ -201,7 +263,7 @@ const PaymentMethod = () => {
 
                     <View style={styles.billRow}>
                         <Text style={styles.billLabel}>Taxes and Fee</Text>
-                        <Text style={styles.billValue}>₹ {tax}</Text>
+                        <Text style={styles.billValue}>₹ {(tax || 0).toFixed(2)}</Text>
                     </View>
                     {selectedPayment === 'cod' && (
                         <View style={styles.billRow}>
@@ -260,12 +322,10 @@ const PaymentMethod = () => {
                         styles.payButton,
                         {
                             backgroundColor:
-                                selectedPayment && isChecked ? '#1f6fae' : '#999',
+                                selectedPayment && isChecked && !loading ? '#1f6fae' : '#999',
                         },
                     ]}
-                    disabled={!selectedPayment || !isChecked}
-
-                    // ✅ FIXED HERE
+                    disabled={!selectedPayment || !isChecked || loading}
                     onPress={placeOrder}
                 >
                     <Text style={styles.payText}>{getButtonText()}</Text>
