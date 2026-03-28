@@ -29,12 +29,8 @@ const HelthArticles = () => {
 
                 <Text style={styles.screenTitle}>{title}</Text>
 
-                <TouchableOpacity>
-                    <Image
-                        source={require('../assets/filter.png')} // optional
-                        style={styles.filterIcon}
-                    />
-                </TouchableOpacity>
+                {/* Empty view to keep title centered */}
+                <View style={{ width: 20 }} />
             </View>
 
             {/* ===== Section title ===== */}
@@ -43,17 +39,22 @@ const HelthArticles = () => {
             {/* ===== Articles list ===== */}
             <View style={styles.articleList}>
                 {data.map(item => (
-                    <View key={item.id} style={styles.articleCard}>
+                    <View key={item.id?.toString() || item.article_id?.toString()} style={styles.articleCard}>
                         {/* Image */}
-                        <Image source={item.image} style={styles.articleImage} />
+                        <Image
+                            source={{
+                                uri: item.image
+                                    ? `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`
+                                    : 'https://via.placeholder.com/300'
+                            }}
+                            style={styles.articleImage}
+                        />
 
                         {/* Content */}
                         <View style={styles.articleContent}>
-                            <Text style={styles.articleTitle}>{item.title}</Text>
-
-                            <Text style={styles.articleDesc}>{item.description}</Text>
-
-                            <Text style={styles.articleDate}>{item.date}</Text>
+                            <Text style={styles.articleTitle}>{item.headline}</Text>
+                            <Text style={styles.articleDesc}>{item.summary}</Text>
+                            <Text style={styles.articleDate}>{item.published_date}</Text>
                         </View>
                     </View>
                 ))}

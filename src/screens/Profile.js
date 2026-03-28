@@ -118,7 +118,7 @@ const Profile = () => {
           <MenuItem
             iconSource={require('../assets/notification5.png')}
             label="Notifications"
-          // onPress={() => navigation.navigate('Notification')}
+            onPress={() => navigation.navigate('Notification')}
           />
           <MenuItem
             iconSource={require('../assets/rating.png')}

@@ -13,6 +13,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import BASE_URL from '../constant/Url';
+
 
 
 const EditProfile = () => {
@@ -83,7 +85,7 @@ const EditProfile = () => {
         const token = await AsyncStorage.getItem('token');
 
         const response = await axios.put(
-            'https://helo.thynxai.cloud/user/profile',
+            `${BASE_URL}user/profile`,
             {
                 name: profile.name,
                 email: profile.email,
@@ -237,13 +239,16 @@ const styles = StyleSheet.create({
         width: 120,
         height: 120,
         borderRadius: 60,
-        backgroundColor: '#F2F2F2',
+        backgroundColor: '#ffffff',
         justifyContent: 'center',
         alignItems: 'center',
+        borderColor: '#005A8D',
+        borderWidth: 1,
     },
     profileImage: {
-        width: 60,
-        height: 60,
+        width: 103,
+        height: 103,
+        borderRadius: 35,
     },
     editIcon: {
         marginTop: -30,

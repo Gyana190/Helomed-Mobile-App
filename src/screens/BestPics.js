@@ -35,23 +35,36 @@ const BestPics = () => {
       {/* ===== Product Grid ===== */}
       <View style={styles.gridWrapper}>
         {data.map(item => (
-          <View key={item.id} style={styles.card}>
-            {/* Discount Badge */}
-            <View style={styles.badgeWrapper}>
-              <ImageBackground
-                source={require('../assets/quantity.png')}
-                style={styles.badgeBg}
-                resizeMode="contain"
-              >
-                <Text style={styles.badgeTop}>
-                  {item.discount?.split('%')[0]}%
-                </Text>
-                <Text style={styles.badgeBottom}>Off</Text>
-              </ImageBackground>
-            </View>
+          <View
+            key={item.product_id?.toString() || item.id?.toString()}
+            style={styles.card}
+          >
+            {item.discount_percentage > 0 && (
+              <View style={styles.badgeWrapper}>
+                <ImageBackground
+                  source={require('../assets/quantity.png')}
+                  style={styles.badgeBg}
+                  resizeMode="contain"
+                >
+                  <Text style={styles.badgeTop}>
+                    {item.discount_percentage}%
+                  </Text>
+                  <Text style={styles.badgeBottom}>Off</Text>
+                </ImageBackground>
+              </View>
+            )}
 
             {/* Product Image */}
-            <Image source={item.image} style={styles.productImage} />
+            <Image
+              source={
+                typeof item.image === 'string'
+                  ? {
+                    uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`,
+                  }
+                  : item.image
+              }
+              style={styles.productImage}
+            />
 
             {/* Name */}
             <Text numberOfLines={2} style={styles.productName}>
@@ -130,6 +143,7 @@ const styles = StyleSheet.create({
     width: 45,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: -13,
   },
 
   badgeTop: {

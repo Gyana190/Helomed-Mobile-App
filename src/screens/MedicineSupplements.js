@@ -132,6 +132,7 @@ const MedicinesSupplements = () => {
   useFocusEffect(
   useCallback(() => {
     fetchCartItems();
+    fetchWishlistItems();
   }, [])
 );
 

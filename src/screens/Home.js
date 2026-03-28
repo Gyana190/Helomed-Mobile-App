@@ -180,8 +180,60 @@ const Home = ({ navigation }) => {
   const [isUploaded, setIsUploaded] = useState(false);
   const [prescriptionUrl, setPrescriptionUrl] = useState(null);
   const [defaultAddress, setDefaultAddress] = useState(null);
+  const [homeData, setHomeData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const bannerRef = useRef(null);
+  const [currentIndex, setCurrentIndex] = useState(0);
 
 
+  // ******************************************************
+
+  const fetchHomeData = async () => {
+    try {
+      setLoading(true);
+
+      const token = await AsyncStorage.getItem('token');
+
+      const response = await axios.get(
+        `${BASE_URL}user/home`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      console.log("✅ HOME API:", response.data);
+
+      setHomeData(response.data?.data);
+
+    } catch (error) {
+      console.log("❌ Home API Error:", error.response?.data || error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  // ******************************************************
+  useEffect(() => {
+    if (!homeData?.banners?.length) return;
+
+    const interval = setInterval(() => {
+      let nextIndex = currentIndex + 1;
+
+      if (nextIndex >= homeData.banners.length) {
+        nextIndex = 0;
+      }
+
+      bannerRef.current?.scrollTo({
+        x: nextIndex * (width - 32),
+        animated: true,
+      });
+
+      setCurrentIndex(nextIndex);
+    }, 2000); // ⏱ 2 seconds
+
+    return () => clearInterval(interval);
+  }, [currentIndex, homeData]);
 
   // *******************************************
 
@@ -191,13 +243,15 @@ const Home = ({ navigation }) => {
       if (!token) return;
 
       const response = await axios.get(
-        `https://helo.thynxai.cloud/user-address/address`,
+        `${BASE_URL}user-address/address`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
           },
         }
       );
+      console.log("Home page address", response);
+
 
       const addressList = response.data?.data || [];
 
@@ -257,6 +311,7 @@ const Home = ({ navigation }) => {
   // ***************************************************
 
   useEffect(() => {
+    fetchHomeData();
     fetchCategories();
     fetchDefaultAddress();
   }, []);
@@ -567,6 +622,7 @@ const Home = ({ navigation }) => {
 
         {/* ===== Banner Slider ===== */}
         <Animated.ScrollView
+          ref={bannerRef}
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
@@ -578,9 +634,14 @@ const Home = ({ navigation }) => {
             { useNativeDriver: false },
           )}
         >
-          {banners.map((item, index) => (
+          {homeData?.banners?.map((item, index) => (
             <View key={index} style={styles.saleCard}>
-              <Image source={item} style={styles.saleImage} />
+              <Image
+                source={{
+                  uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.banner_image}`
+                }}
+                style={styles.saleImage}
+              />
             </View>
           ))}
         </Animated.ScrollView>
@@ -594,7 +655,7 @@ const Home = ({ navigation }) => {
                 transform: [
                   {
                     translateX: scrollX.interpolate({
-                      inputRange: [0, (width - 32) * (banners.length - 1)],
+                      inputRange: [0, (width - 32) * ((homeData?.banners?.length || 1) - 1)],
                       outputRange: [0, 40],
                       extrapolate: 'clamp',
                     }),
@@ -696,12 +757,16 @@ const Home = ({ navigation }) => {
           { useNativeDriver: false },
         )}
       >
-        {middlebanner.map((item, index) => (
+        {homeData?.categories?.skincare?.map((item, index) => (
           <View key={index} style={styles.promoCard}>
             {/* LEFT SIDE */}
             <View style={styles.promoLeft}>
               <Image
-                source={item}
+                source={{
+                  uri: item.image
+                    ? `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`
+                    : 'https://via.placeholder.com/100',
+                }}
                 style={styles.promoImage}
                 resizeMode="contain"
               />
@@ -713,7 +778,15 @@ const Home = ({ navigation }) => {
                 Treat your{'\n'}skin to gentle{'\n'}care
               </Text>
 
-              <TouchableOpacity style={styles.promoButton}>
+              <TouchableOpacity
+                key={item.id}
+                style={styles.promoButton}
+                onPress={() => {
+                  navigation.navigate('ProductDetails', {
+                     productId: item.id, 
+                  });
+                }}
+              >
                 <Text style={styles.promoButtonText}>Order now</Text>
               </TouchableOpacity>
             </View>
@@ -813,11 +886,18 @@ const Home = ({ navigation }) => {
 
           {/* Grid */}
           <View style={styles.productGrid}>
-            {hairCareProducts.map(item => (
+            {homeData?.categories?.haircare?.map(item => (
               <TouchableOpacity key={item.id} style={styles.productCard}>
-                <Image source={item.image} style={styles.productImage} />
+                <Image
+                  source={{
+                    uri: item.image
+                      ? `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`
+                      : 'https://via.placeholder.com/100',
+                  }}
+                  style={styles.productImage}
+                />
                 <Text numberOfLines={2} style={styles.productName}>
-                  {item.name}
+                  {item.product_name}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -830,10 +910,11 @@ const Home = ({ navigation }) => {
         <View style={styles.bestPickHeader}>
           <Text style={styles.bestPickTitle}>Best picks for you</Text>
           <TouchableOpacity
+            disabled={!homeData?.most_ordered}
             onPress={() =>
               navigation.navigate('bestpics', {
                 title: 'Best picks for you',
-                data: bestPicks, // ✅ PASS DATA FROM HOME
+                data: homeData?.most_ordered || [],
               })
             }
           >
@@ -847,35 +928,52 @@ const Home = ({ navigation }) => {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16 }}
         >
-          {bestPicks.map(item => (
-            <View key={item.id} style={styles.bestPickCard}>
-              {/* The Badge Container - No absolute position used */}
-              <View style={styles.badgeWrapper}>
-                <ImageBackground
-                  source={require('../assets/quantity.png')} // Replace with your actual filename
-                  style={styles.discountBackgroundImage}
-                  resizeMode="contain"
+          {homeData?.most_ordered?.map(item => {
+            const discountPercent = item.discount_percentage || 0;
+
+            return (
+              <View key={item.product_id} style={styles.bestPickCard}>
+
+                {discountPercent > 0 && (
+                  <View style={styles.badgeWrapper}>
+                    <ImageBackground
+                      source={require('../assets/quantity.png')}
+                      style={styles.discountBackgroundImage}
+                      resizeMode="contain"
+                    >
+                      <Text style={styles.discountTextTop}>
+                        {discountPercent}%
+                      </Text>
+                      <Text style={styles.discountTextBottom}>Off</Text>
+                    </ImageBackground>
+                  </View>
+                )}
+
+                <Image
+                  source={{
+                    uri: item.image
+                      ? `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`
+                      : 'https://via.placeholder.com/100',
+                  }}
+                  style={styles.bestPickImage}
+                />
+
+                <Text numberOfLines={2} style={styles.bestPickName}>
+                  {item.name}
+                </Text>
+
+                {item.mrp && <Text style={styles.mrp}>₹ {item.mrp}</Text>}
+                <Text style={styles.price}>₹ {item.price}</Text>
+
+                <TouchableOpacity
+                  style={styles.addBtn}
+                  onPress={() => addToCart(item.product_id)}
                 >
-                  <Text style={styles.discountTextTop}>
-                    {item.discount.split('%')[0]}%
-                  </Text>
-                  <Text style={styles.discountTextBottom}>Off</Text>
-                </ImageBackground>
+                  <Text style={styles.addText}>ADD</Text>
+                </TouchableOpacity>
               </View>
-              <Image source={item.image} style={styles.bestPickImage} />
-
-              <Text numberOfLines={2} style={styles.bestPickName}>
-                {item.name}
-              </Text>
-
-              <Text style={styles.mrp}>₹ {item.mrp}</Text>
-              <Text style={styles.price}>₹ {item.price}</Text>
-
-              <TouchableOpacity style={styles.addBtn}>
-                <Text style={styles.addText}>ADD</Text>
-              </TouchableOpacity>
-            </View>
-          ))}
+            );
+          })}
         </ScrollView>
       </View>
       {/* Article section  */}
@@ -893,7 +991,7 @@ const Home = ({ navigation }) => {
           <TouchableOpacity onPress={() =>
             navigation.navigate('Helth_Articles', {
               title: 'Helth Articles',
-              data: HEALTH_ARTICLES, // ✅ PASS DATA FROM HOME
+              data: homeData?.articles || [],
             })
           }>
             <Text style={styles.viewAllText}>View all</Text>
@@ -906,21 +1004,27 @@ const Home = ({ navigation }) => {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 15 }}
         >
-          {HEALTH_ARTICLES.map(item => (
+          {homeData?.articles?.map(item => (
             <View key={item.id} style={styles.articleCard}>
-              <Image source={item.image} style={styles.articleImage} />
+              <Image
+                source={{
+                  uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`,
+                }}
+                style={styles.articleImage}
+              />
 
               <View style={styles.articleContent}>
                 <Text numberOfLines={2} style={styles.cardTitle}>
-                  {item.title}
+                  {item.headline}
                 </Text>
+
                 <Text numberOfLines={2} style={styles.cardDescription}>
-                  {item.description}
+                  {item.summary}
                 </Text>
 
-                <View style={styles.divider} />
-
-                <Text style={styles.cardDate}>{item.date}</Text>
+                <Text style={styles.cardDate}>
+                  {item.published_date}
+                </Text>
               </View>
             </View>
           ))}
@@ -1249,10 +1353,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     marginTop: 16,
-    padding: 10,
     width: width - 32,
   },
-  saleImage: { height: 150, resizeMode: 'contain', width: '100%' },
+  saleImage: { height: 160, width: '100%', borderRadius: 12, resizeMode: 'stretch', },
   searchBox: {
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
@@ -1338,7 +1441,7 @@ const styles = StyleSheet.create({
   },
   uploadIcon: { height: 22, marginRight: 12, width: 22 },
   uploadLeft: { alignItems: 'center', flex: 1, flexDirection: 'row' },
-  uploadSub: { color: '#7A7A7A', fontSize: 12, marginTop: 9},
+  uploadSub: { color: '#7A7A7A', fontSize: 12, marginTop: 9 },
   uploadTitle: { color: '#1E1E1E', fontSize: 14, fontWeight: '600' },
   userInfo: { alignItems: 'center', flexDirection: 'row' },
   userName: { color: '#333', fontSize: 14 },

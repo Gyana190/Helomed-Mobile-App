@@ -33,7 +33,9 @@ const Cart = ({ navigation }) => {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [requiresPrescription, setRequiresPrescription] = useState(false);
   const [isPrescriptionUploaded, setIsPrescriptionUploaded] = useState(false);
-  const isDisabled = requiresPrescription && !isPrescriptionUploaded;
+  const isDisabled =
+    (requiresPrescription && !isPrescriptionUploaded) ||
+    !selectedAddress;
   const [prescriptionUrl, setPrescriptionUrl] = useState(null);
 
 
@@ -130,9 +132,9 @@ const Cart = ({ navigation }) => {
         `${BASE_URL}order/checkout/summary`,
         {
           headers: { Authorization: `Bearer ${token}` },
-          params: {
-            address_id: parsedAddress?.id || undefined,
-          },
+          params: parsedAddress?.id
+            ? { address_id: parsedAddress.id }
+            : {},
         }
       );
 
@@ -191,10 +193,14 @@ const Cart = ({ navigation }) => {
       });
 
     } catch (error) {
-      console.log(
-        'Checkout Summary Error:',
-        error.response?.data || error.message
-      );
+      const errMsg = error.response?.data?.message;
+
+      if (errMsg === "Address not found or inactive") {
+        setSelectedAddress(null);   // 👈 IMPORTANT
+        setCartSummary(null);
+      }
+
+      console.log('Checkout Summary Error:', errMsg);
     } finally {
       setSummaryLoading(false);
     }
@@ -258,11 +264,13 @@ const Cart = ({ navigation }) => {
           console.log('Upload Response:', res.data);
 
           if (res.data?.success) {
-            // ✅ ONLY mark uploaded
+            // ✅ mark uploaded (MOST IMPORTANT)
             setIsPrescriptionUploaded(true);
 
-            // ❌ DO NOT store S3 URL
-            // setPrescriptionUrl(...) ❌ REMOVE THIS
+            const filePath = res.data?.data?.prescription;
+            setPrescriptionUrl(filePath);
+
+            console.log("Final Prescription URL:", fullUrl);
           }
         }
       );
@@ -471,11 +479,10 @@ const Cart = ({ navigation }) => {
             )}
           </View>
 
-          {selectedAddress && (
+          {selectedAddress ? (
             <View style={styles.selectedAddressCard}>
               <View style={{ flex: 1 }}>
 
-                {/* Top Row */}
                 <View style={styles.addressHeaderRow}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <View style={styles.deliverTag}>
@@ -487,7 +494,6 @@ const Cart = ({ navigation }) => {
                     </Text>
                   </View>
 
-                  {/* 🔵 CHANGE BUTTON */}
                   <TouchableOpacity
                     onPress={() =>
                       navigation.navigate('manage_adress', {
@@ -499,17 +505,35 @@ const Cart = ({ navigation }) => {
                   </TouchableOpacity>
                 </View>
 
-                {/* Address Details */}
                 <Text style={styles.addressText}>
                   {selectedAddress.full_address}
                 </Text>
 
-                {selectedAddress.landmark && (
+                {/* ✅ SAFE LANDMARK CHECK */}
+                {selectedAddress?.landmark ? (
                   <Text style={styles.addressText}>
                     Landmark: {selectedAddress.landmark}
                   </Text>
-                )}
+                ) : null}
+
               </View>
+            </View>
+          ) : (
+            <View style={styles.noAddressCard}>
+              <Text style={styles.noAddressText}>
+                No delivery address found
+              </Text>
+
+              <TouchableOpacity
+                style={styles.addAddressBtn}
+                onPress={() =>
+                  navigation.navigate('manage_adress', {
+                    selectionMode: true,
+                  })
+                }
+              >
+                <Text style={styles.addAddressText}>Add Address</Text>
+              </TouchableOpacity>
             </View>
           )}
         </ScrollView>
@@ -545,7 +569,7 @@ const Cart = ({ navigation }) => {
                 cartSummary: cartSummary,
                 isPrescriptionUploaded: isPrescriptionUploaded, // 👈 ADD THIS
                 requiresPrescription: requiresPrescription,
-                prescriptionUrl: prescriptionUrl,
+                prescriptionUrl: prescriptionUrl || "",
               });
             }}
           >
@@ -882,5 +906,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  noAddressCard: {
+    margin: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+
+  noAddressText: {
+    fontSize: 14,
+    color: '#f50909',
+    marginBottom: 10,
+  },
+
+  addAddressBtn: {
+    backgroundColor: '#1f6fae',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+
+  addAddressText: {
+    color: '#fff',
+    fontWeight: 'bold',
   },
 });

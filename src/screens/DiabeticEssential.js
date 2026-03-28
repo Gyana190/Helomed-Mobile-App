@@ -129,6 +129,7 @@ const styles = StyleSheet.create({
         width: 45,
         alignItems: 'center',
         justifyContent: 'center',
+        marginTop: -13,
     },
 
     badgeTop: {

@@ -54,7 +54,8 @@ const PaymentMethod = () => {
                 {
                     address_id: selectedAddress.id,
                     payment_mode: paymentMode,
-                    prescription: prescriptionUrl || null,
+                   
+                    prescription: requiresPrescription ? prescriptionUrl : null,
                 },
                 {
                     headers: {

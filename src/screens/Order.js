@@ -17,6 +17,7 @@ import axios from 'axios';
 import BASE_URL from '../constant/Url';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io } from "socket.io-client";
+const IMAGE_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
 
 
 const mapOrderStatus = status => {
@@ -49,6 +50,7 @@ const parseOrderDate = timeString => {
 
 /* ---------------- ORDER CARD ---------------- */
 const OrderCard = ({ item }) => {
+  const navigation = useNavigation();
   const getStatusImage = () => {
     switch (item.status) {
       case 'Requesting':
@@ -77,15 +79,40 @@ const OrderCard = ({ item }) => {
             <Text style={styles.detailText}>{item.phone}</Text>
           </View>
           <View style={styles.iconTextRow}>
-            <Image source={require('../assets/location.png')} style={styles.smallIcon} />
+            <Image source={require('../assets/managelocation.png')} style={styles.smallIcon} />
             <Text style={styles.detailText} numberOfLines={1}>
               {item.address}
             </Text>
           </View>
         </View>
-        <View style={styles.timeRow}>
-          <Image source={require('../assets/time2.png')} style={styles.smallIcon} />
-          <Text style={styles.timeText}>{item.time}</Text>
+        <View style={styles.rightHeader}>
+          {/* Time */}
+          <View style={styles.timeRow}>
+            <Image source={require('../assets/time2.png')} style={styles.smallIcon} />
+            <Text style={styles.timeText}>{item.time}</Text>
+          </View>
+
+          {/* Buttons Row */}
+          <View style={styles.actionRow}>
+            <TouchableOpacity
+              style={styles.detailsBtn}
+              onPress={() => {
+                navigation.navigate('order_details', { order: item.fullOrder });
+              }}
+            >
+              <Text style={styles.detailsText}>Details</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.trackBtn}
+              onPress={() => {
+                // navigate to tracking screen
+                console.log("Track clicked", item.id);
+              }}
+            >
+              <Text style={styles.trackText}>Track</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
       <View style={styles.whiteContentBox}>
@@ -140,227 +167,231 @@ const Order = () => {
     fetchOrders();
   }, [page, type]);
 
-useEffect(() => {
-  let socket;
+  useEffect(() => {
+    let socket;
 
-  const connectSocket = async () => {
+    const connectSocket = async () => {
+      try {
+        const rawToken = await AsyncStorage.getItem("token");
+        if (!rawToken) return;
+
+        // ✅ FIX 1: Sanitize the token (Remove extra quotes from AsyncStorage)
+        const cleanToken = rawToken.replace(/"/g, '').trim();
+
+        // ✅ FIX 2: Connect using the documented 'auth' pattern
+        // This triggers the Backend's automatic room joining (user_{userId})
+        socket = io("https://helo.thynxai.cloud", {
+          transports: ["websocket"],
+          auth: {
+            token: cleanToken
+          },
+          reconnection: true,
+          reconnectionDelay: 1000,
+        });
+
+        socket.on("connect", () => {
+          console.log("✅ Connected to User Room with Socket ID:", socket.id);
+        });
+
+        // ✅ FIX 3: Listen to ALL events mentioned in your documentation
+        socket.on("order_placed", (payload) => {
+          console.log("📦 Order Placed:", payload);
+          fetchOrders(); // Refresh the list
+        });
+
+        socket.on("order_status_updated", (payload) => {
+          console.log("📊 Order Status Update:", payload);
+
+          setOrders((prevOrders) =>
+            prevOrders.map((order) => {
+              if (String(order.id) === String(payload.order_id)) {
+                return {
+                  ...order,
+                  status: mapOrderStatus(payload.order_status),
+                  fullOrder: {
+                    ...order.fullOrder,
+                    order_status: payload.order_status,
+                  },
+                };
+              }
+              return order;
+            })
+          );
+        });
+
+        // Added payment update listener from documentation
+        socket.on("payment_status_updated", (payload) => {
+          console.log("💳 Payment Status Update:", payload);
+          fetchOrders();
+        });
+
+        socket.on("connect_error", (err) => {
+          console.log("❌ Socket Auth Error (Check if token is valid):", err.message);
+        });
+
+      } catch (error) {
+        console.log("Socket setup error:", error);
+      }
+    };
+
+    connectSocket();
+
+    return () => {
+      if (socket) {
+        socket.disconnect();
+        console.log("🔌 Socket Disconnected");
+      }
+    };
+  }, [type]); // Added 'type' as dependency to ensure fresh sync on tab changes
+
+  const fetchOrders = async () => {
     try {
-      const rawToken = await AsyncStorage.getItem("token");
-      if (!rawToken) return;
+      if (page === 1 && !isRefreshing) setInitialLoading(true);
+      else setLoading(true);
 
-      // ✅ FIX 1: Sanitize the token (Remove extra quotes from AsyncStorage)
-      const cleanToken = rawToken.replace(/"/g, '').trim();
+      const token = await AsyncStorage.getItem('token');
+      const response = await axios.get(
+        `${BASE_URL}user-order/orders?type=${type}&page=${page}&limit=${limit}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
 
-      // ✅ FIX 2: Connect using the documented 'auth' pattern
-      // This triggers the Backend's automatic room joining (user_{userId})
-      socket = io("https://helo.thynxai.cloud", {
-        transports: ["websocket"], 
-        auth: { 
-          token: cleanToken 
-        },
-        reconnection: true,
-        reconnectionDelay: 1000,
-      });
+      if (response.data.success) {
+        const apiOrders = response.data.data.orders;
+        const formattedOrders = apiOrders.map(order => {
+          const date = new Date(order.createdAt);
+          const formattedTime = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}, ${String(date.getDate()).padStart(2, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()}`;
+          return {
+            id: order.id.toString(),
+            orderId: order.order_number,
+            name: order.retailer?.shop_name || 'N/A',
+            phone: order.retailer?.phone || '',
+            address: order.retailer?.full_address || '',
+            time: formattedTime,
+            status: mapOrderStatus(order.order_status),
+            items: order.items?.length || 0,
+            products: order.items?.map(item =>
+              item.product_image
+                ? {
+                  uri: item.product_image.startsWith("http")
+                    ? item.product_image
+                    : IMAGE_BASE_URL + item.product_image,
+                }
+                : require('../assets/noimage.png')
+            ) || [],
+            fullOrder: order,
+          };
+        });
 
-      socket.on("connect", () => {
-        console.log("✅ Connected to User Room with Socket ID:", socket.id);
-      });
-
-      // ✅ FIX 3: Listen to ALL events mentioned in your documentation
-      socket.on("order_placed", (payload) => {
-        console.log("📦 Order Placed:", payload);
-        fetchOrders(); // Refresh the list
-      });
-
-      socket.on("order_status_updated", (payload) => {
-        console.log("📊 Order Status Update:", payload);
-        
-        setOrders((prevOrders) =>
-          prevOrders.map((order) => {
-            if (String(order.id) === String(payload.order_id)) {
-              return {
-                ...order,
-                status: mapOrderStatus(payload.order_status),
-                fullOrder: {
-                  ...order.fullOrder,
-                  order_status: payload.order_status,
-                },
-              };
-            }
-            return order;
-          })
-        );
-      });
-
-      // Added payment update listener from documentation
-      socket.on("payment_status_updated", (payload) => {
-        console.log("💳 Payment Status Update:", payload);
-        fetchOrders(); 
-      });
-
-      socket.on("connect_error", (err) => {
-        console.log("❌ Socket Auth Error (Check if token is valid):", err.message);
-      });
-
+        setOrders(prev => (page === 1 ? formattedOrders : [...prev, ...formattedOrders]));
+        if (formattedOrders.length < limit) setHasMore(false);
+      }
     } catch (error) {
-      console.log("Socket setup error:", error);
+      console.log('Fetch Orders Error:', error);
+    } finally {
+      setLoading(false);
+      setInitialLoading(false);
+      setIsRefreshing(false);
     }
   };
 
-  connectSocket();
-
-  return () => {
-    if (socket) {
-      socket.disconnect();
-      console.log("🔌 Socket Disconnected");
-    }
+  const loadMoreOrders = () => {
+    if (!loading && hasMore && !isRefreshing) setPage(prev => prev + 1);
   };
-}, [type]); // Added 'type' as dependency to ensure fresh sync on tab changes
 
-const fetchOrders = async () => {
-  try {
-    if (page === 1 && !isRefreshing) setInitialLoading(true);
-    else setLoading(true);
+  const onRefresh = () => {
+    setIsRefreshing(true);
+    setHasMore(true);
+    if (page === 1) fetchOrders();
+    else setPage(1);
+  };
 
-    const token = await AsyncStorage.getItem('token');
-    const response = await axios.get(
-      `${BASE_URL}user-order/orders?type=${type}&page=${page}&limit=${limit}`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-
-    if (response.data.success) {
-      const apiOrders = response.data.data.orders;
-      const formattedOrders = apiOrders.map(order => {
-        const date = new Date(order.createdAt);
-        const formattedTime = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}, ${String(date.getDate()).padStart(2, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()}`;
-        return {
-          id: order.id.toString(),
-          orderId: order.order_number,
-          name: order.retailer?.shop_name || 'N/A',
-          phone: order.retailer?.phone || '',
-          address: order.retailer?.full_address || '',
-          time: formattedTime,
-          status: mapOrderStatus(order.order_status),
-          items: order.items?.length || 0,
-          products: order.items?.map(item =>
-            item.product_image ? { uri: item.product_image } : require('../assets/noimage.png')
-          ) || [],
-          fullOrder: order,
-        };
-      });
-
-      setOrders(prev => (page === 1 ? formattedOrders : [...prev, ...formattedOrders]));
-      if (formattedOrders.length < limit) setHasMore(false);
+  const filteredOrders = orders.filter(order => {
+    const orderDate = parseOrderDate(order.time);
+    if (startDate && orderDate < new Date(startDate)) return false;
+    if (endDate) {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      if (orderDate > end) return false;
     }
-  } catch (error) {
-    console.log('Fetch Orders Error:', error);
-  } finally {
-    setLoading(false);
-    setInitialLoading(false);
-    setIsRefreshing(false);
-  }
-};
+    if (activeTab === 'All') return true;
+    if (activeTab === 'Active') return ['Requesting', 'Ongoing'].includes(order.status);
+    if (activeTab === 'Delivered') return order.status === 'Completed';
+    if (activeTab === 'Cancelled') return order.status === 'Cancelled';
+    return true;
+  });
 
-const loadMoreOrders = () => {
-  if (!loading && hasMore && !isRefreshing) setPage(prev => prev + 1);
-};
+  const onDateChange = (event, selectedDate) => {
+    setShowPicker(false);
+    if (!selectedDate) return;
+    const formatted = selectedDate.toISOString().split('T')[0];
+    if (activeDateType === 'start') setStartDate(formatted);
+    if (activeDateType === 'end') setEndDate(formatted);
+  };
 
-const onRefresh = () => {
-  setIsRefreshing(true);
-  setHasMore(true);
-  if (page === 1) fetchOrders();
-  else setPage(1);
-};
+  const clearDates = () => { setStartDate(''); setEndDate(''); };
 
-const filteredOrders = orders.filter(order => {
-  const orderDate = parseOrderDate(order.time);
-  if (startDate && orderDate < new Date(startDate)) return false;
-  if (endDate) {
-    const end = new Date(endDate);
-    end.setHours(23, 59, 59, 999);
-    if (orderDate > end) return false;
-  }
-  if (activeTab === 'All') return true;
-  if (activeTab === 'Active') return ['Requesting', 'Ongoing'].includes(order.status);
-  if (activeTab === 'Delivered') return order.status === 'Completed';
-  if (activeTab === 'Cancelled') return order.status === 'Cancelled';
-  return true;
-});
-
-const onDateChange = (event, selectedDate) => {
-  setShowPicker(false);
-  if (!selectedDate) return;
-  const formatted = selectedDate.toISOString().split('T')[0];
-  if (activeDateType === 'start') setStartDate(formatted);
-  if (activeDateType === 'end') setEndDate(formatted);
-};
-
-const clearDates = () => { setStartDate(''); setEndDate(''); };
-
-return (
-  <View style={styles.container}>
-    <View style={styles.screenHeader}>
-      <TouchableOpacity onPress={() => navigation.goBack()}>
-        <Image source={require('../assets/back.png')} style={styles.backButton} />
-      </TouchableOpacity>
-      <Text style={styles.screenTitle}>My Order</Text>
-    </View>
-
-    <View style={styles.dateRow}>
-      <TouchableOpacity style={styles.clearButton} onPress={clearDates}><Text style={styles.clearText}>Clear</Text></TouchableOpacity>
-      <TouchableOpacity style={styles.dateBox} onPress={() => { setActiveDateType('start'); setShowPicker(true); }}>
-        <TextInput placeholder="Start date..." value={startDate} editable={false} style={styles.dateInput} placeholderTextColor="#999" />
-        <Image source={require('../assets/calender.png')} style={styles.calendarIcon} />
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.dateBox} onPress={() => { setActiveDateType('end'); setShowPicker(true); }}>
-        <TextInput placeholder="End date..." value={endDate} editable={false} style={styles.dateInput} placeholderTextColor="#999" />
-        <Image source={require('../assets/calender.png')} style={styles.calendarIcon} />
-      </TouchableOpacity>
-    </View>
-
-    <View style={styles.tabRow}>
-      {tabs.map(tab => (
-        <TouchableOpacity key={tab} onPress={() => setActiveTab(tab)} style={styles.tabItem}>
-          <Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>{tab}</Text>
-          {activeTab === tab && <View style={styles.activeUnderline} />}
+  return (
+    <View style={styles.container}>
+      <View style={styles.screenHeader}>
+        <TouchableOpacity onPress={() => navigation.goBack()}>
+          <Image source={require('../assets/back.png')} style={styles.backButton} />
         </TouchableOpacity>
-      ))}
-    </View>
-
-    {initialLoading ? (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color="#2e749a" />
+        <Text style={styles.screenTitle}>My Order</Text>
       </View>
-    ) : (
-      <FlatList
-        data={filteredOrders}
-        extraData={orders} // ✅ Critical for silent re-render
-        keyExtractor={(item) => item.id + item.status}
-        showsVerticalScrollIndicator={false}
-        onEndReached={loadMoreOrders}
-        onEndReachedThreshold={0.3}
-        refreshing={isRefreshing}
-        onRefresh={onRefresh}
-        contentContainerStyle={[{ paddingVertical: 16 }, filteredOrders.length === 0 && { flexGrow: 1, justifyContent: 'center' }]}
-        renderItem={({ item }) => (
-          <TouchableOpacity activeOpacity={0.8} onPress={() => navigation.navigate('order_details', { order: item.fullOrder })}>
-            <OrderCard item={item} />
-          </TouchableOpacity>
-        )}
-        ListEmptyComponent={() => (
-          <View style={styles.emptyContainer}>
-            <Image source={require('../assets/noitem2.png')} style={styles.emptyImage} resizeMode="contain" />
-            <Text style={styles.emptyText}>No orders found.</Text>
-          </View>
-        )}
-      />
-    )}
 
-    {showPicker && (
-      <DateTimePicker value={new Date()} mode="date" display={Platform.OS === 'ios' ? 'spinner' : 'default'} onChange={onDateChange} />
-    )}
-  </View>
-);
+      <View style={styles.dateRow}>
+        <TouchableOpacity style={styles.clearButton} onPress={clearDates}><Text style={styles.clearText}>Clear</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.dateBox} onPress={() => { setActiveDateType('start'); setShowPicker(true); }}>
+          <TextInput placeholder="Start date..." value={startDate} editable={false} style={styles.dateInput} placeholderTextColor="#999" />
+          <Image source={require('../assets/calender.png')} style={styles.calendarIcon} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.dateBox} onPress={() => { setActiveDateType('end'); setShowPicker(true); }}>
+          <TextInput placeholder="End date..." value={endDate} editable={false} style={styles.dateInput} placeholderTextColor="#999" />
+          <Image source={require('../assets/calender.png')} style={styles.calendarIcon} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.tabRow}>
+        {tabs.map(tab => (
+          <TouchableOpacity key={tab} onPress={() => setActiveTab(tab)} style={styles.tabItem}>
+            <Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>{tab}</Text>
+            {activeTab === tab && <View style={styles.activeUnderline} />}
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {initialLoading ? (
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator size="large" color="#2e749a" />
+        </View>
+      ) : (
+        <FlatList
+          data={filteredOrders}
+          extraData={orders} // ✅ Critical for silent re-render
+          keyExtractor={(item) => item.id + item.status}
+          showsVerticalScrollIndicator={false}
+          onEndReached={loadMoreOrders}
+          onEndReachedThreshold={0.3}
+          refreshing={isRefreshing}
+          onRefresh={onRefresh}
+          contentContainerStyle={[{ paddingVertical: 16 }, filteredOrders.length === 0 && { flexGrow: 1, justifyContent: 'center' }]}
+          renderItem={({ item }) => (
+            <OrderCard item={item} />
+          )}
+          ListEmptyComponent={() => (
+            <View style={styles.emptyContainer}>
+              <Image source={require('../assets/noitem2.png')} style={styles.emptyImage} resizeMode="contain" />
+              <Text style={styles.emptyText}>No orders found.</Text>
+            </View>
+          )}
+        />
+      )}
+
+      {showPicker && (
+        <DateTimePicker value={new Date()} mode="date" display={Platform.OS === 'ios' ? 'spinner' : 'default'} onChange={onDateChange} />
+      )}
+    </View>
+  );
 };
 
 export default Order;
@@ -402,4 +433,31 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 14, color: '#999', marginTop: 10, textAlign: 'center', padding: 20 },
   clearButton: { borderWidth: 1, borderColor: '#2e749a', backgroundColor: '#2e749a', borderRadius: 6, paddingHorizontal: 12, height: 32, justifyContent: 'center', alignItems: 'center' },
   clearText: { fontSize: 11, color: '#fff', fontWeight: '600' },
+  rightHeader: { alignItems: 'flex-end', },
+  actionRow: { flexDirection: 'row', marginTop: 6, gap: 9, },
+  detailsBtn: {
+    borderWidth: 1,
+    borderColor: '#fff',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+
+  detailsText: {
+    color: '#fff',
+    fontSize: 10,
+  },
+
+  trackBtn: {
+    borderWidth: 1,
+    borderColor: '#fff',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+
+  trackText: {
+    color: '#fff',
+    fontSize: 10,
+  },
 });

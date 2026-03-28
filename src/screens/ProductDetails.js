@@ -6,7 +6,8 @@ import {
   Image,
   TouchableOpacity,
   ScrollView,
-  ActivityIndicator
+  ActivityIndicator,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -19,12 +20,33 @@ const ProductDetails = () => {
   const navigation = useNavigation();
   const route = useRoute();
   const { productId } = route.params;
+  console.log("🔥 Received Product ID:", productId);
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [cartItems, setCartItems] = useState({});
+  const [adding, setAdding] = useState(false);
+  const [wishlistItems, setWishlistItems] = useState({});
+  const [wishlistLoading, setWishlistLoading] = useState(false);
+  
 
   useEffect(() => {
     fetchProductDetails();
+    fetchCartItems();
+    fetchWishlistItems(); // ✅ ADD
   }, []);
+
+  const images = product?.product_image
+    ? Array.isArray(product.product_image)
+      ? product.product_image
+      : [product.product_image]
+    : [];
+
+  useEffect(() => {
+    if (images.length > 0) {
+      setSelectedImage(`https://helomed.s3.ap-south-2.amazonaws.com/${images[0]}`);
+    }
+  }, [product]);
 
   const fetchProductDetails = async () => {
     try {
@@ -51,18 +73,204 @@ const ProductDetails = () => {
       setLoading(false);
     }
   };
+  // ************************************************************************
+
+  const fetchCartItems = async () => {
+    try {
+      const token = await AsyncStorage.getItem("token");
+
+      const response = await axios.get(
+        `${BASE_URL}user-cart/cart`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      const itemsByRetailer = response.data?.data?.items_by_retailer || {};
+      const flatItems = Object.values(itemsByRetailer).flat();
+
+      const cartMap = {};
+
+      flatItems.forEach(item => {
+        const pid =
+          item.product_id ??
+          item.product?.id ??
+          item.product?.product_id;
+
+        if (pid !== undefined) {
+          cartMap[String(pid)] = {
+            cart_item_id: item.id,
+            quantity: item.quantity,
+          };
+        }
+      });
+
+      setCartItems(cartMap);
+
+    } catch (error) {
+      console.log("Cart Fetch Error:", error);
+    }
+  };
 
 
+  // *****************************************
 
-  const images = [
-    require('../assets/baby lotion.webp'),
-    require('../assets/baby lotion 2.webp'),
-    require('../assets/baby lotion 3.webp'),
-    require('../assets/baby lotion 4.webp'),
-  ];
+  const handleAddToCart = async () => {
+    try {
+      setAdding(true);
 
-  const [selectedImage, setSelectedImage] = useState(images[0]);
-  const [qty, setQty] = useState('400ml');
+      const token = await AsyncStorage.getItem("token");
+
+      const res = await axios.post(
+        `${BASE_URL}user-cart/cart`,
+        {
+          retailer_product_id: productId,
+          quantity: 1,
+        },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      if (res.data?.success) {
+        fetchCartItems(); // refresh
+      }
+
+    } catch (error) {
+      console.log("Add Cart Error:", error.response?.data);
+    } finally {
+      setAdding(false);
+    }
+  };
+  // *********************************************************
+
+  const isAdded = !!cartItems[String(productId)];
+
+  const isOutOfStock =
+    product?.stock === 0 || product?.available_quantity === 0;
+
+  const isWishlisted = !!wishlistItems[String(productId)];
+  // **************************************************************************
+  const fetchWishlistItems = async () => {
+    try {
+      const token = await AsyncStorage.getItem("token");
+
+      const response = await axios.get(
+        `${BASE_URL}user-saved-products/`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      const list = response.data?.data?.products || [];
+
+      const wishlistMap = {};
+
+      list.forEach(item => {
+        wishlistMap[item.product.id] = {
+          wishlist_id: item.saved_product_id
+        };
+      });
+
+      setWishlistItems(wishlistMap);
+
+    } catch (error) {
+      console.log("Wishlist fetch error:", error);
+    }
+  };
+  // **************************************************
+  const addToWishlist = async (productId) => {
+    try {
+      const token = await AsyncStorage.getItem("token");
+
+      const response = await axios.post(
+        `${BASE_URL}user-saved-products/`,
+        {
+          retailer_product_id: productId,
+        },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      return response.data.data;
+
+    } catch (error) {
+      console.log("Add Wishlist Error:", error.response?.data);
+    }
+  };
+
+  const removeFromWishlist = async (id) => {
+    try {
+      const token = await AsyncStorage.getItem("token");
+
+      await axios.delete(
+        `${BASE_URL}user-saved-products/${id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+    } catch (error) {
+      console.log("Remove Wishlist Error:", error.response?.data);
+    }
+  };
+  // *****************************************************************************
+  const handleWishlist = async () => {
+    const existing = wishlistItems[productId];
+
+    try {
+      setWishlistLoading(true);
+
+      if (existing) {
+        await removeFromWishlist(existing.wishlist_id);
+
+        setWishlistItems(prev => {
+          const updated = { ...prev };
+          delete updated[productId];
+          return updated;
+        });
+
+      } else {
+        const res = await addToWishlist(productId);
+
+        if (!res) return;
+
+        setWishlistItems(prev => ({
+          ...prev,
+          [productId]: {
+            wishlist_id: res.id
+          }
+        }));
+      }
+
+    } catch (error) {
+      console.log("Wishlist Toggle Error:", error);
+    } finally {
+      setWishlistLoading(false);
+    }
+  };
+  // *******************************************************
+  const handleShare = async () => {
+    try {
+      const result = await Share.share({
+        message: `Check out this product:\n\n${product?.product_name}\n\nPrice: ₹${product?.price}\n\n${product?.description}`,
+      });
+
+      if (result.action === Share.sharedAction) {
+        if (result.activityType) {
+          console.log("Shared with activity type:", result.activityType);
+        } else {
+          console.log("Product shared successfully");
+        }
+      } else if (result.action === Share.dismissedAction) {
+        console.log("Share dismissed");
+      }
+    } catch (error) {
+      console.log("Share error:", error);
+    }
+  };
+  // ********************************************************** 
 
   if (loading) {
     return (
@@ -81,51 +289,82 @@ const ProductDetails = () => {
           <Image source={require('../assets/back.png')} style={styles.icon} />
         </TouchableOpacity>
         <View style={styles.headerRight}>
-          <Image source={require('../assets/details_search.png')} style={styles.icon} />
-          <Image source={require('../assets/detail_cart.png')} style={styles.icon} />
-          <Image source={require('../assets/details_wishlist.png')} style={styles.icon} />
+          {/* SEARCH */}
+          <TouchableOpacity onPress={() => navigation.navigate("Search_Page")}>
+            <Image
+              source={require('../assets/details_search.png')}
+              style={styles.icon}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => navigation.navigate("cart")}>
+            <Image
+              source={require('../assets/detail_cart.png')}
+              style={styles.icon}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => navigation.navigate("Wishlist")}>
+            <Image
+              source={require('../assets/details_wishlist.png')}
+              style={styles.icon}
+            />
+          </TouchableOpacity>
         </View>
       </View>
 
       <ScrollView>
 
         {/* IMAGE SECTION */}
+        {/* IMAGE SECTION */}
         <View style={styles.imageSection}>
           {/* Thumbnails */}
           <View style={styles.thumbnailContainer}>
-            {images.map((img, index) => (
-              <TouchableOpacity
-                key={index}
-                style={[
-                  styles.thumbnailBox,
-                  selectedImage === img && styles.activeThumb
-                ]}
-                onPress={() => setSelectedImage(img)}
-              >
-                <Image source={img} style={styles.thumbnail} />
-              </TouchableOpacity>
-            ))}
+            {images.map((img, index) => {
+              const uri = `https://helomed.s3.ap-south-2.amazonaws.com/${img}`;
+              return (
+                <TouchableOpacity
+                  key={index}
+                  style={[
+                    styles.thumbnailBox,
+                    selectedImage === uri && styles.activeThumb
+                  ]}
+                  onPress={() => setSelectedImage(uri)}
+                >
+                  <Image source={{ uri }} style={styles.thumbnail} />
+                </TouchableOpacity>
+              );
+            })}
           </View>
+
           {/* Main Image */}
           <View style={styles.mainImageContainer}>
-            <Image
-              source={
-                product?.product_image
-                  ? { uri: `https://helomed.s3.ap-south-2.amazonaws.com/${product.product_image}` }
-                  : require('../assets/noimage.png')
-              }
-              style={styles.mainImage}
-            />
+            {selectedImage ? (
+              <Image source={{ uri: selectedImage }} style={styles.mainImage} />
+            ) : (
+              <Image source={require('../assets/noimage.png')} style={styles.mainImage} />
+            )}
           </View>
+
           {/* Right Icons */}
           <View style={styles.rightIcons}>
-            <TouchableOpacity style={styles.iconBtn}>
-              <Image
-                source={require('../assets/detailswishlist2.png')}
-                style={styles.sideIcon}
-              />
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={handleWishlist}
+              disabled={wishlistLoading}
+            >
+              {wishlistLoading ? (
+                <ActivityIndicator size="small" color="#000" />
+              ) : (
+                <Image
+                  source={
+                    isWishlisted
+                      ? require('../assets/Wishlist_field.png') // filled ❤️
+                      : require('../assets/wishlist_icon.png') // outline 🤍
+                  }
+                  style={styles.sideIcon}
+                />
+              )}
             </TouchableOpacity>
-            <TouchableOpacity style={styles.iconBtn}>
+            <TouchableOpacity style={styles.iconBtn} onPress={handleShare}>
               <Image
                 source={require('../assets/share.png')}
                 style={styles.sideIcon}
@@ -193,9 +432,37 @@ const ProductDetails = () => {
 
       {/* BOTTOM BUTTONS */}
       <View style={styles.bottomBar}>
-        <TouchableOpacity style={styles.cartBtn}>
-          <Image source={require('../assets/detail_cart.png')} style={styles.cartIcon} />
-          <Text style={styles.cartText}>Add to cart</Text>
+        <TouchableOpacity
+          style={[
+            styles.cartBtn,
+            (isAdded || isOutOfStock) && { backgroundColor: "#f2f2f2", borderWidth: 1 }
+          ]}
+          onPress={() => {
+            if (isAdded || isOutOfStock) {
+              navigation.navigate("cart");
+            } else {
+              handleAddToCart();
+            }
+          }}
+          disabled={adding}
+        >
+          {adding ? (
+            <ActivityIndicator size="small" color="#000" />
+          ) : (
+            <>
+              <Image
+                source={require('../assets/detail_cart.png')}
+                style={styles.cartIcon}
+              />
+              <Text style={styles.cartText}>
+                {isOutOfStock
+                  ? "Go to Cart"   // or "Out of Stock"
+                  : isAdded
+                    ? "Go to Cart"
+                    : "Add to Cart"}
+              </Text>
+            </>
+          )}
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.buyBtn}>

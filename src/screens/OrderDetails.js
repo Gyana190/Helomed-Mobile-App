@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import React from 'react';
 import { useNavigation, useRoute } from '@react-navigation/native';
+const IMAGE_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
 
 /* ================= ORDER STATUS ================= */
 const ORDER_STATUS = {
@@ -52,7 +53,15 @@ const Recentorder = ({ item }) => {
   return (
     <View style={styles.orderItemCard}>
       <Image
-        source={{ uri: item?.product_image }}
+        source={
+          item?.product_image
+            ? {
+              uri: item.product_image.startsWith("http")
+                ? item.product_image
+                : IMAGE_BASE_URL + item.product_image,
+            }
+            : require('../assets/noimage.png')
+        }
         style={styles.orderItemImage}
       />
 
