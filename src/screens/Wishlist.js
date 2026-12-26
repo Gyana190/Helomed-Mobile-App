@@ -3,12 +3,10 @@ import React, { useState, useEffect } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import BASE_URL from '../constant/Url';
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
 
 
 const DEFAULT_IMAGE = require('../assets/noimage.png');
-const S3_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
-
 
 
 const Wishlist = ({ navigation }) => {
@@ -20,9 +18,33 @@ const Wishlist = ({ navigation }) => {
 
 
 
-  const getImageUrl = (path) => {
-    if (!path) return null;
-    return path.startsWith('http') ? path : `${S3_BASE_URL}${path}`;
+  const getImageUrl = (input) => {
+    if (!input) return null;
+
+    const normalize = (value) => {
+      if (!value) return null;
+      if (typeof value === 'string') return value;
+      if (Array.isArray(value)) {
+        for (const entry of value) {
+          const normalized = normalize(entry);
+          if (normalized) return normalized;
+        }
+        return null;
+      }
+      if (typeof value === 'object') {
+        if (typeof value.uri === 'string') return value.uri;
+        if (typeof value.url === 'string') return value.url;
+        if (typeof value.path === 'string') return value.path;
+        if (typeof value.image === 'string') return value.image;
+      }
+      return null;
+    };
+
+    const rawPath = normalize(input);
+    if (!rawPath) return null;
+
+    const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(rawPath);
+    return hasScheme ? rawPath : `${S3_BASE_URL}${rawPath}`;
   };
 
 
@@ -209,9 +231,9 @@ const Wishlist = ({ navigation }) => {
 
   const ProductCard = ({ item }) => {
     const product = item.product;
-     const productId = String(
-    product.retailer_product_id || product.id
-  );
+    const productId = String(
+      product.retailer_product_id || product.id
+    );
 
   const isAdded = !!cartItems[productId];
   const addedQty = cartItems[productId]?.quantity;
@@ -233,7 +255,15 @@ const Wishlist = ({ navigation }) => {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.imageSection}>
+        <TouchableOpacity
+          style={styles.imageSection}
+          onPress={() =>
+            navigation.navigate('ProductDetails', {
+              productId: product.retailer_product_id || product.id,
+            })
+          }
+          activeOpacity={0.85}
+        >
           <View style={styles.whiteImageContainer}>
             <Image
               source={
@@ -244,7 +274,7 @@ const Wishlist = ({ navigation }) => {
               style={styles.productImage}
             />
           </View>
-        </View>
+        </TouchableOpacity>
 
         <Text style={styles.productName} numberOfLines={2}>
           {product.product_name}
@@ -265,7 +295,7 @@ const Wishlist = ({ navigation }) => {
         <TouchableOpacity
           style={[
             styles.cartButton,
-            isAdded && { backgroundColor: "#28a745" }
+            isAdded && { backgroundColor: "#034664" }
           ]}
           onPress={() =>
             isAdded

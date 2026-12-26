@@ -6,16 +6,90 @@ import {
   TouchableOpacity,
   Image,
   ImageBackground,
+  ActivityIndicator,
 } from 'react-native';
-import React from 'react';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
 
 const BestPics = () => {
   const navigation = useNavigation();
   const route = useRoute();
+  const [addingId, setAddingId] = useState(null);
+  const [cartItems, setCartItems] = useState({});
 
   // ✅ Data coming from Home
   const { data = [], title = 'Best Picks for you' } = route.params || {};
+
+  const fetchCartItems = async () => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.get(`${BASE_URL}user-cart/cart`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      const itemsByRetailer = response.data?.data?.items_by_retailer || {};
+      const flatItems = Object.values(itemsByRetailer).flat();
+      const cartMap = {};
+
+      flatItems.forEach(item => {
+        const pid = item.product_id ?? item.product?.id ?? item.product?.product_id;
+        if (pid !== undefined && pid !== null) {
+          cartMap[String(pid)] = {
+            cart_item_id: item.id,
+            quantity: item.quantity,
+          };
+        }
+      });
+
+      setCartItems(cartMap);
+    } catch (error) {
+      console.log('❌ Cart fetch error from BestPics:', error.response?.data || error.message);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchCartItems();
+    }, [])
+  );
+
+  const addToCart = async (retailerProductId) => {
+    if (!retailerProductId) return;
+
+    try {
+      setAddingId(String(retailerProductId));
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.post(
+        `${BASE_URL}user-cart/cart`,
+        {
+          retailer_product_id: retailerProductId,
+          quantity: 1,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      console.log('✅ Added to cart from BestPics:', response.data);
+      fetchCartItems();
+    } catch (error) {
+      console.log(
+        '❌ Add to cart error from BestPics:',
+        error.response?.data || error.message
+      );
+    } finally {
+      setAddingId(null);
+    }
+  };
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
@@ -34,11 +108,16 @@ const BestPics = () => {
 
       {/* ===== Product Grid ===== */}
       <View style={styles.gridWrapper}>
-        {data.map(item => (
-          <View
-            key={item.product_id?.toString() || item.id?.toString()}
-            style={styles.card}
-          >
+        {data.map(item => {
+          const productId = item.product_id || item.id;
+          const productKey = String(productId);
+          const isAdded = !!cartItems[productKey];
+
+          return (
+            <View
+              key={productKey}
+              style={styles.card}
+            >
             {item.discount_percentage > 0 && (
               <View style={styles.badgeWrapper}>
                 <ImageBackground
@@ -59,7 +138,7 @@ const BestPics = () => {
               source={
                 typeof item.image === 'string'
                   ? {
-                    uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`,
+                    uri: `${S3_BASE_URL}${item.image}`,
                   }
                   : item.image
               }
@@ -76,11 +155,26 @@ const BestPics = () => {
             <Text style={styles.price}>₹ {item.price}</Text>
 
             {/* Button */}
-            <TouchableOpacity style={styles.addBtn}>
-              <Text style={styles.addText}>ADD</Text>
+            <TouchableOpacity
+              style={[styles.addBtn, isAdded && styles.inCartBtn]}
+              onPress={() =>
+                isAdded
+                  ? navigation.navigate('cart')
+                  : addToCart(productId)
+              }
+              disabled={addingId === productKey}
+            >
+              {addingId === productKey ? (
+                <ActivityIndicator size="small" color="#3D7FA6" />
+              ) : (
+                <Text style={[styles.addText, isAdded && styles.inCartText]}>
+                  {isAdded ? 'IN CART' : 'ADD'}
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
-        ))}
+          );
+        })}
       </View>
     </ScrollView>
   );
@@ -192,10 +286,17 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     alignItems: 'center',
   },
+  inCartBtn: {
+    backgroundColor: '#034664',
+    borderColor: '#034664',
+  },
 
   addText: {
     color: '#3D7FA6',
     fontSize: 13,
     fontWeight: '600',
+  },
+  inCartText: {
+    color: '#fff',
   },
 });

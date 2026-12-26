@@ -8,151 +8,25 @@ import {
   Dimensions,
   Animated,
   ImageBackground,
+  ActivityIndicator,
+  Alert,
+  Linking,
 } from 'react-native';
 import React, { useRef, useState, useEffect } from 'react';
 import LinearGradient from 'react-native-linear-gradient';
 import { ScrollView } from 'react-native-gesture-handler';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import BASE_URL from '../constant/Url';
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
 import { useFocusEffect } from '@react-navigation/native';
 import { io } from "socket.io-client";
 import { launchImageLibrary } from 'react-native-image-picker';
-import { requestGalleryPermission } from '../components/Permission';
+import { requestGalleryPermissionStatus } from '../components/Permission';
+import HealthAIChatModal from '../components/HealthAIChatModal';
+
 
 const { width } = Dimensions.get('window');
 
-const DIABETIC_ESSENTIALS = [
-  {
-    id: 1,
-    name: 'Sugar-Free',
-    image: require('../assets/sugarfree.png'),
-    mrp: 300.25,
-    price: 289.11,
-    discount: '15% off',
-  },
-  {
-    id: 2,
-    name: 'Organic Stevia',
-    image: require('../assets/stevia.png'),
-    mrp: 460.5,
-    price: 400.0,
-    discount: '20% off',
-  },
-  {
-    id: 3,
-    name: 'Glucometer',
-    image: require('../assets/glucometer.png'),
-    mrp: 1860.11,
-    price: 1000.0,
-    discount: '20% off',
-  },
-  {
-    id: 4,
-    name: 'Protein',
-    image: require('../assets/protein.png'),
-    mrp: 1200.0,
-    price: 999.0,
-    discount: '30% off',
-  },
-];
-
-const bestPicks = [
-  {
-    id: '1',
-    name: 'Hajmola (Imli)',
-    image: require('../assets/hajmola.png'),
-    discount: '20% Off',
-    mrp: '100.25',
-    price: '59.00',
-  },
-  {
-    id: '2',
-    name: 'Hajmola (combo)',
-    image: require('../assets/hajmolacombo.png'),
-    discount: '30% Off',
-    mrp: '600.5',
-    price: '350.05',
-  },
-  {
-    id: '3',
-    name: 'Glucon-D (500 gm) + nycil (200 gm)',
-    image: require('../assets/glucond.png'),
-    discount: '35% Off',
-    mrp: '500.15',
-    price: '400.00',
-  },
-  {
-    id: '4',
-    name: 'Sugar-Free',
-    image: require('../assets/sugarfree.png'),
-    discount: '50% Off',
-    mrp: '1200.00',
-    price: '999.00',
-  },
-];
-
-const hairCareProducts = [
-  {
-    id: '1',
-    name: 'Mediker lice treatment s...',
-    image: require('../assets/product1.png'),
-  },
-  {
-    id: '2',
-    name: 'Himalaya anti-hair fall...',
-    image: require('../assets/product6.png'),
-  },
-  {
-    id: '3',
-    name: 'Zandu onion oil',
-    image: require('../assets/product2.png'),
-  },
-  {
-    id: '4',
-    name: 'Cetaphil baby sham...',
-    image: require('../assets/product3.png'),
-  },
-  {
-    id: '5',
-    name: 'Kesh king anti-hairfal...',
-    image: require('../assets/product4.png'),
-  },
-  {
-    id: '6',
-    name: 'Sesa hair oil',
-    image: require('../assets/product5.png'),
-  },
-];
-
-const banners = [
-  require('../assets/banner.png'),
-  require('../assets/banner.png'),
-  require('../assets/banner.png'),
-];
-const middlebanner = [
-  require('../assets/banner2.png'),
-  require('../assets/banner2.png'),
-  require('../assets/banner2.png'),
-];
-const HEALTH_ARTICLES = [
-  {
-    id: '1',
-    title: 'Wellness Begins with One Fresh Morning 🌿',
-    description:
-      '“Fuel your body, refresh your mind, and start your day with movement.”',
-    date: '25 Dec 2025',
-    image: require('../assets/article.png'), // Use your uploaded image here
-  },
-  {
-    id: '2',
-    title: 'Wellness Begins with One Fresh Morning 🌿',
-    description:
-      '“Fuel your body, refresh your mind, and start your day with movement.”',
-    date: '25 Dec 2024',
-    image: require('../assets/article.png'),
-  },
-];
 const TESTIMONIALS = [
   {
     id: '1',
@@ -176,7 +50,10 @@ const Home = ({ navigation }) => {
   const [activeCategory, setActiveCategory] = useState(null);
   const [categories, setCategories] = useState([]);
   const [cartCount, setCartCount] = useState(0);
+  const [cartItems, setCartItems] = useState({});
+  const [addingId, setAddingId] = useState(null);
   const [wishlistCount, setWishlistCount] = useState(0);
+  const [notificationCount, setNotificationCount] = useState(0);
   const [isUploaded, setIsUploaded] = useState(false);
   const [prescriptionUrl, setPrescriptionUrl] = useState(null);
   const [defaultAddress, setDefaultAddress] = useState(null);
@@ -184,8 +61,35 @@ const Home = ({ navigation }) => {
   const [loading, setLoading] = useState(false);
   const bannerRef = useRef(null);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [toast, setToast] = useState({ visible: false, type: 'success', title: '', message: '', });
 
 
+  const showToast = (type, title, message) => {
+    setToast({
+      visible: true,
+      type,
+      title,
+      message,
+    });
+  };
+  useEffect(() => {
+    if (toast.visible) {
+      const timer = setTimeout(() => {
+        setToast(prev => ({ ...prev, visible: false }));
+      }, 2500);
+
+      return () => clearTimeout(timer);
+    }
+  }, [toast.visible]);
+  // ***************************************************************
+  const skincareItems = homeData?.categories?.skincare || [];
+  const skincareScrollRange = Math.max(
+    (width - 32) * (skincareItems.length - 1),
+    1
+  );
   // ******************************************************
 
   const fetchHomeData = async () => {
@@ -255,12 +159,14 @@ const Home = ({ navigation }) => {
 
       const addressList = response.data?.data || [];
 
-      // ✅ Find default address
-      const defaultAddr = addressList.find(item => item.is_default);
+      // Prefer default, then Home type, then first available address.
+      const defaultAddr = addressList.find(item => item.is_default === true || item.is_default === 1);
+      const homeAddr = addressList.find(
+        item => String(item.address_type || '').toLowerCase() === 'home'
+      );
+      const fallbackAddr = defaultAddr || homeAddr || addressList[0] || null;
 
-      if (defaultAddr) {
-        setDefaultAddress(defaultAddr);
-      }
+      setDefaultAddress(fallbackAddr);
 
     } catch (error) {
       console.log(
@@ -296,7 +202,7 @@ const Home = ({ navigation }) => {
         id: item.id,
         title: item.name,
         image: {
-          uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.icon_url}`,
+          uri: `${S3_BASE_URL}${item.icon_url}`,
         },
       }));
 
@@ -314,65 +220,114 @@ const Home = ({ navigation }) => {
     fetchHomeData();
     fetchCategories();
     fetchDefaultAddress();
+    fetchCartItems();
+    fetchUnreadNotificationCount();
   }, []);
 
   useFocusEffect(
     React.useCallback(() => {
       fetchCartCount();
+      fetchCartItems();
       fetchWishlistCount();
+      fetchUnreadNotificationCount();
       fetchDefaultAddress();
     }, [])
   );
   // *******************************************************************
 
   const handleUploadPrescription = async () => {
-    const hasPermission = await requestGalleryPermission();
+    const permissionStatus = await requestGalleryPermissionStatus();
 
-    if (!hasPermission) {
-      alert("Permission denied");
+    if (permissionStatus !== 'granted') {
+      if (permissionStatus === 'blocked') {
+        Alert.alert(
+          'Permission Blocked',
+          'Please enable gallery permission from settings to upload prescription.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Open Settings',
+              onPress: () => {
+                Linking.openSettings().catch(() => {
+                  showToast('error', 'Error', 'Unable to open settings');
+                });
+              },
+            },
+          ],
+        );
+      } else {
+        showToast(
+          'warning',
+          'Permission Required',
+          'Please allow gallery permission to upload prescription',
+        );
+      }
       return;
     }
 
+    launchImageLibrary(
+      {
+        mediaType: 'photo',
+        quality: 0.7,
+      },
+      (response) => {
+        if (response.didCancel) return;
+        if (response.errorCode) return;
+
+        const image = response.assets[0];
+
+        setSelectedImage(image);   // ✅ just store image
+        setIsUploaded(true);       // optional UI change
+      }
+    );
+  };
+
+  const handleSavePrescription = async () => {
     try {
+      if (!selectedImage) {
+        showToast('warning', 'Warning', 'Please upload prescription image');
+        return;
+      }
+
+      setSaving(true);
+
       const token = await AsyncStorage.getItem('token');
 
-      launchImageLibrary(
+      const formData = new FormData();
+
+      formData.append('prescription', {
+        uri: selectedImage.uri,
+        type: selectedImage.type,
+        name: selectedImage.fileName || 'prescription.jpg',
+      });
+
+      formData.append('description', description);
+
+      const res = await axios.post(
+        `${BASE_URL}user/upload-prescription`, // ✅ SAME API
+        formData,
         {
-          mediaType: 'photo',
-          quality: 0.7,
-        },
-        async (response) => {
-          if (response.didCancel) return;
-          if (response.errorCode) return;
-
-          const image = response.assets[0];
-
-          const formData = new FormData();
-
-          formData.append('prescription', {
-            uri: image.uri,
-            type: image.type,
-            name: image.fileName || 'prescription.jpg',
-          });
-
-          const res = await axios.post(
-            `https://helo.thynxai.cloud/user/upload-prescription`,
-            formData,
-            {
-              headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'multipart/form-data',
-              },
-            }
-          );
-
-          if (res.data?.success) {
-            setIsUploaded(true); // ✅ only mark uploaded
-          }
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'multipart/form-data',
+          },
         }
       );
+
+      if (res.data?.success) {
+        console.log("saved prescription Url", res.data?.data?.prescription_url);
+        console.log("FULL RESPONSE OF PRESCEPRION 👉", res.data);
+        showToast('success', 'Success', 'Prescription saved successfully');
+        setIsUploaded(false);
+        setSelectedImage(null);
+        setDescription('');
+      }
+
     } catch (error) {
       console.log(error);
+      showToast('error', 'Error', 'Failed to save prescription');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -403,6 +358,80 @@ const Home = ({ navigation }) => {
         '❌ Wishlist count error:',
         error.response?.data || error.message,
       );
+    }
+  };
+
+  const fetchUnreadNotificationCount = async () => {
+    try {
+      const storedToken = await AsyncStorage.getItem('token');
+      const token = storedToken ? storedToken.replace(/"/g, '').trim() : '';
+
+      if (!token) {
+        setNotificationCount(0);
+        return;
+      }
+
+      const headers = {
+        Authorization: `Bearer ${token}`,
+      };
+
+      const countRequests = [
+        () => axios.get(`${BASE_URL}notification/unread-count`, { headers }),
+        () => axios.get(`${BASE_URL}notification/count/unread`, { headers }),
+      ];
+
+      for (const request of countRequests) {
+        try {
+          const response = await request();
+          const data = response?.data?.data || {};
+
+          const countCandidates = [
+            data?.unread_count,
+            data?.unreadCount,
+            data?.total_unread,
+            data?.totalUnread,
+          ];
+
+          const validCount = countCandidates.find(value => Number.isFinite(Number(value)));
+
+          if (validCount !== undefined) {
+            setNotificationCount(Math.max(0, Number(validCount)));
+            return;
+          }
+        } catch (error) {
+          continue;
+        }
+      }
+
+      let currentPage = 1;
+      let totalPages = 1;
+      let unreadTotal = 0;
+
+      while (currentPage <= totalPages) {
+        const response = await axios.get(`${BASE_URL}notification/`, {
+          headers,
+          params: {
+            page: currentPage,
+            limit: 100,
+            t: Date.now(),
+          },
+        });
+
+        const data = response?.data?.data || {};
+        const notifications = Array.isArray(data?.notifications) ? data.notifications : [];
+
+        unreadTotal += notifications.filter(item => !item?.is_read).length;
+        totalPages = Number(data?.totalPages) || 1;
+        currentPage += 1;
+      }
+
+      setNotificationCount(unreadTotal);
+    } catch (error) {
+      console.log(
+        '❌ Notification unread count error:',
+        error.response?.data || error.message,
+      );
+      setNotificationCount(0);
     }
   };
 
@@ -439,10 +468,50 @@ const Home = ({ navigation }) => {
     }
   };
 
+  const fetchCartItems = async () => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.get(
+        `${BASE_URL}user-cart/cart`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const itemsByRetailer = response.data?.data?.items_by_retailer || {};
+      const flatItems = Object.values(itemsByRetailer).flat();
+      const cartMap = {};
+
+      flatItems.forEach(item => {
+        const pid = item.product_id ?? item.product?.id ?? item.product?.product_id;
+        if (pid !== undefined && pid !== null) {
+          cartMap[String(pid)] = {
+            cart_item_id: item.id,
+            quantity: item.quantity,
+          };
+        }
+      });
+
+      setCartItems(cartMap);
+    } catch (error) {
+      console.log(
+        '❌ Cart items fetch error:',
+        error.response?.data || error.message,
+      );
+    }
+  };
+
   // ******************************************************************
 
   const addToCart = async (retailerProductId) => {
     try {
+      if (!retailerProductId) return;
+      setAddingId(String(retailerProductId));
+
       const token = await AsyncStorage.getItem('token');
       if (!token) return;
 
@@ -463,12 +532,15 @@ const Home = ({ navigation }) => {
 
       // 🔥 IMPORTANT — refresh badge instantly
       fetchCartCount();
+      fetchCartItems();
 
     } catch (error) {
       console.log(
         "❌ Add to cart error:",
         error.response?.data || error.message
       );
+    } finally {
+      setAddingId(null);
     }
   };
 
@@ -482,7 +554,7 @@ const Home = ({ navigation }) => {
 
   //       const cleanToken = rawToken.replace(/"/g, "").trim();
 
-  //       socket = io("https://helo.thynxai.cloud", {
+  //       socket = io("https://server.helomed.app", {
   //         transports: ["websocket"],
   //         auth: {
   //           token: cleanToken,
@@ -526,127 +598,326 @@ const Home = ({ navigation }) => {
   //   };
   // }, []);
 
+  const addressText = defaultAddress
+    ? defaultAddress?.full_address || 'Home Address'
+    : 'Fetching Address...';
+
+  const shortAddress =
+    addressText && addressText.length > 20
+      ? `${addressText.slice(0, 20)}....`
+      : addressText;
+
+  const testimonialsData =
+    homeData?.feedbacks?.length > 0 ? homeData.feedbacks : TESTIMONIALS;
+
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: '#fff' }}
-      showsVerticalScrollIndicator={false}
-    >
-      {/* ===== Gradient TOP PART ONLY ===== */}
-      <LinearGradient colors={['#E2F8FB', '#AAD4DB']} style={styles.container}>
-        {/* ===== Header ===== */}
-        <View style={styles.header}>
-          <View style={{ marginTop: 2 }}>
-            <View style={styles.locationRow}>
-              <Image
-                source={require('../assets/location.png')}
-                style={styles.locationIcon}
-              />
+    <>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: '#fff' }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* ===== Gradient TOP PART ONLY ===== */}
+        <LinearGradient colors={['#E2F8FB', '#AAD4DB']} style={styles.container}>
+          {/* ===== Header ===== */}
+          <View style={styles.header}>
+            <View style={{ marginTop: 2 }}>
+              <View style={styles.locationRow}>
+                <Image
+                  source={require('../assets/location.png')}
+                  style={styles.locationIcon}
+                />
 
-              {/* 🔥 NEW INLINE TEXT */}
-              <Text style={styles.locationText}>
-                Home{'\n '}
-                {defaultAddress
-                  ? `${defaultAddress.landmark}, ${defaultAddress.pincode}`
-                  : 'Fetching location...'}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.headerIcons}>
-            <View style={styles.iconWrapper}>
-              <View style={styles.iconBox}>
-                <TouchableOpacity
-                  onPress={() => navigation.navigate('Notification')}
-                >
-                  <Image
-                    source={require('../assets/bell.png')}
-                    style={styles.icon}
-                  />
-                </TouchableOpacity>
-              </View>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>3</Text>
+                {/* 🔥 NEW INLINE TEXT */}
+                <Text style={styles.locationText}>
+                  Home{'\n'}
+                  {shortAddress}
+                </Text>
               </View>
             </View>
 
-            <View style={styles.iconWrapper}>
-              <TouchableOpacity onPress={() => navigation.navigate('cart')}>
+            <View style={styles.headerIcons}>
+              <View style={styles.iconWrapper}>
                 <View style={styles.iconBox}>
-                  <Image
-                    source={require('../assets/cart.png')}
-                    style={styles.icon}
-                  />
+                  <TouchableOpacity
+                    onPress={() => {
+                      setNotificationCount(0);
+                      navigation.navigate('Notification');
+                    }}
+                  >
+                    <Image
+                      source={require('../assets/bell.png')}
+                      style={styles.icon}
+                    />
+                  </TouchableOpacity>
                 </View>
-              </TouchableOpacity>
-              {/* ✅ SHOW BADGE ONLY IF CART HAS ITEMS */}
-              {cartCount > 0 && (
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>{cartCount}</Text>
-                </View>
-              )}
-            </View>
-            <View style={styles.iconWrapper}>
-              <View style={styles.iconBox}>
-                <TouchableOpacity
-                  onPress={() => navigation.navigate('Wishlist')}
-                >
-                  <Image
-                    source={require('../assets/wishlist_icon.png')}
-                    style={styles.wishlisticon} resizeMode='contain'
-                  />
-                </TouchableOpacity>
+                {notificationCount > 0 && (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>
+                      {notificationCount > 99 ? '99+' : notificationCount}
+                    </Text>
+                  </View>
+                )}
               </View>
-              {wishlistCount > 0 && (
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>{wishlistCount}</Text>
+
+              <View style={styles.iconWrapper}>
+                <TouchableOpacity onPress={() => navigation.navigate('cart')}>
+                  <View style={styles.iconBox}>
+                    <Image
+                      source={require('../assets/cart.png')}
+                      style={styles.icon}
+                    />
+                  </View>
+                </TouchableOpacity>
+                {/* ✅ SHOW BADGE ONLY IF CART HAS ITEMS */}
+                {cartCount > 0 && (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{cartCount}</Text>
+                  </View>
+                )}
+              </View>
+              <View style={styles.iconWrapper}>
+                <View style={styles.iconBox}>
+                  <TouchableOpacity
+                    onPress={() => navigation.navigate('Wishlist')}
+                  >
+                    <Image
+                      source={require('../assets/wishlist_icon.png')}
+                      style={styles.wishlisticon} resizeMode='contain'
+                    />
+                  </TouchableOpacity>
                 </View>
-              )}
+                {wishlistCount > 0 && (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{wishlistCount}</Text>
+                  </View>
+                )}
+              </View>
             </View>
           </View>
+          {/* ===== Search ===== */}
+          <TouchableOpacity
+            style={styles.searchBox}
+            activeOpacity={0.8}
+            onPress={() => navigation.navigate('Search_Page')}
+          >
+            <Image
+              source={require('../assets/search.png')}
+              style={styles.searchIcon}
+            />
+            <Text style={{ color: '#8E8E8E', fontSize: 14 }}>
+              Find medicines and pharmacy stores...
+            </Text>
+          </TouchableOpacity>
+
+
+          {/* ===== Banner Slider ===== */}
+          <Animated.ScrollView
+            ref={bannerRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            snapToInterval={width - 32}
+            decelerationRate="fast"
+            scrollEventThrottle={16}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+              { useNativeDriver: false },
+            )}
+          >
+            {homeData?.banners?.map((item, index) => (
+              <View key={index} style={styles.saleCard}>
+                <Image
+                  source={{
+                    uri: `${S3_BASE_URL}${item.banner_image}`
+                  }}
+                  style={styles.saleImage}
+                />
+              </View>
+            ))}
+          </Animated.ScrollView>
+
+          {/* ===== Sliding Bar Indicator ===== */}
+          <View style={styles.sliderTrack}>
+            <Animated.View
+              style={[
+                styles.sliderThumb,
+                {
+                  transform: [
+                    {
+                      translateX: scrollX.interpolate({
+                        inputRange: [0, (width - 32) * ((homeData?.banners?.length || 1) - 1)],
+                        outputRange: [0, 40],
+                        extrapolate: 'clamp',
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            />
+          </View>
+
+          {/* ===== Upload Card ===== */}
+          <View style={styles.uploadCard}>
+            <View style={styles.uploadLeft}>
+              <Image
+                source={require('../assets/rx.png')}
+                style={styles.uploadIcon}
+              />
+              <View>
+                <Text style={styles.uploadTitle}>Upload your prescription</Text>
+                <Text style={styles.uploadSub}>to track your helth record</Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.uploadBtn,
+                isUploaded && { borderColor: '#2e7d32' }
+              ]}
+              onPress={handleUploadPrescription}
+            >
+              <Image
+                source={require('../assets/upload.png')}
+                style={[
+                  styles.uploadBtnIcon,
+                  isUploaded && { tintColor: '#2e7d32' } // ✅ make icon green
+                ]}
+              />
+              <Text
+                style={[
+                  styles.uploadBtnText,
+                  isUploaded && { color: '#2e7d32' }
+                ]}
+              >
+                {isUploaded ? 'Uploaded' : 'Upload'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+          {/* 🔹 Prescription Description Section */}
+          {isUploaded && (
+          <View style={styles.prescriptionBox}>
+            <Text style={styles.prescriptionTitle}>
+              Add Prescription Details
+            </Text>
+
+            <TextInput
+              placeholder="Enter description..."
+              placeholderTextColor="#999"
+              value={description}
+              onChangeText={setDescription}
+              multiline
+              editable={true}
+              style={styles.prescriptionInput}
+            />
+
+            <TouchableOpacity
+              style={[
+                styles.saveBtn,
+                (!isUploaded || saving) && { backgroundColor: '#999' }
+              ]}
+              disabled={!isUploaded || saving}
+              onPress={handleSavePrescription}
+            >
+              {saving ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.saveBtnText}>Save</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+          )}
+        </LinearGradient>
+
+        {/* ===== Rest of page content goes here (NON gradient) ===== */}
+
+        <View style={styles.selfCareWrapper}>
+          <View style={styles.selfCareHeader}>
+            <Text style={styles.selfCareTitle}>Self Care </Text>
+            <Text style={styles.selfCareOffer}>Up to 50% off </Text>
+          </View>
+
+          <View style={styles.categoryGrid}>
+            {categories.map(item => (
+              <TouchableOpacity
+                key={item.id}
+                activeOpacity={0.8}
+                style={[
+                  styles.categoryCard,
+                  activeCategory == item.id && styles.activeCategoryCard,
+                ]}
+                onPress={() => {
+                  setActiveCategory(item.id);
+
+                  navigation.navigate('medicine_category', {
+                    categoryId: item.id,
+                    title: item.title,
+                    categories: categories, // 🔥 pass dynamic categories
+                  });
+                }}
+              >
+                <Image
+                  source={item.image}
+                  style={styles.categoryImage}
+                  resizeMode="contain"
+                />
+                <Text style={styles.categoryText}>{item.title}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
         </View>
-        {/* ===== Search ===== */}
-        <TouchableOpacity
-          style={styles.searchBox}
-          activeOpacity={0.8}
-          onPress={() => navigation.navigate('Search_Page')}
-        >
-          <Image
-            source={require('../assets/search.png')}
-            style={styles.searchIcon}
-          />
-          <Text style={{ color: '#8E8E8E', fontSize: 14 }}>
-            Find medicines and pharmacy stores...
-          </Text>
-        </TouchableOpacity>
-
-
-        {/* ===== Banner Slider ===== */}
         <Animated.ScrollView
-          ref={bannerRef}
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
           snapToInterval={width - 32}
+          snapToAlignment="start"
           decelerationRate="fast"
           scrollEventThrottle={16}
+          contentContainerStyle={{ paddingHorizontal: 16 }}
           onScroll={Animated.event(
-            [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+            [{ nativeEvent: { contentOffset: { x: middleScrollX } } }],
             { useNativeDriver: false },
           )}
         >
-          {homeData?.banners?.map((item, index) => (
-            <View key={index} style={styles.saleCard}>
-              <Image
-                source={{
-                  uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.banner_image}`
-                }}
-                style={styles.saleImage}
-              />
+          {skincareItems.map((item, index) => (
+            <View key={index} style={styles.promoCard}>
+              {/* LEFT SIDE */}
+              <View style={styles.promoLeft}>
+                <Image
+                  source={{
+                    uri: item.image
+                      ? `${S3_BASE_URL}${item.image}`
+                      : 'https://via.placeholder.com/100',
+                  }}
+                  style={styles.promoImage}
+                  resizeMode="contain"
+                />
+              </View>
+
+              {/* RIGHT SIDE */}
+              <View style={styles.promoRight}>
+                <Text style={styles.promoText}>
+                  Treat your{'\n'}skin to gentle{'\n'}care
+                </Text>
+
+                <TouchableOpacity
+                  key={item.id}
+                  style={styles.promoButton}
+                  onPress={() => {
+                    navigation.navigate('ViewProductbyStore', {
+                      product: item,
+                      masterProductId:
+                        item?.id || item?.master_product_id || item?.product_id,
+                    });
+                  }}
+                >
+                  <Text style={styles.promoButtonText}>Order now</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ))}
         </Animated.ScrollView>
-
-        {/* ===== Sliding Bar Indicator ===== */}
         <View style={styles.sliderTrack}>
           <Animated.View
             style={[
@@ -654,8 +925,8 @@ const Home = ({ navigation }) => {
               {
                 transform: [
                   {
-                    translateX: scrollX.interpolate({
-                      inputRange: [0, (width - 32) * ((homeData?.banners?.length || 1) - 1)],
+                    translateX: middleScrollX.interpolate({
+                      inputRange: [0, skincareScrollRange],
                       outputRange: [0, 40],
                       extrapolate: 'clamp',
                     }),
@@ -666,419 +937,309 @@ const Home = ({ navigation }) => {
           />
         </View>
 
-        {/* ===== Upload Card ===== */}
-        <View style={styles.uploadCard}>
-          <View style={styles.uploadLeft}>
-            <Image
-              source={require('../assets/rx.png')}
-              style={styles.uploadIcon}
-            />
-            <View>
-              <Text style={styles.uploadTitle}>Upload your prescription</Text>
-              <Text style={styles.uploadSub}>to track your helth record</Text>
-            </View>
-          </View>
-
-          <TouchableOpacity
-            style={[
-              styles.uploadBtn,
-              isUploaded && { borderColor: '#2e7d32' }
-            ]}
-            onPress={handleUploadPrescription}
-          >
-            <Image
-              source={require('../assets/upload.png')}
-              style={[
-                styles.uploadBtnIcon,
-                isUploaded && { tintColor: '#2e7d32' } // ✅ make icon green
-              ]}
-            />
-            <Text
-              style={[
-                styles.uploadBtnText,
-                isUploaded && { color: '#2e7d32' }
-              ]}
-            >
-              {isUploaded ? 'Uploaded' : 'Upload'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </LinearGradient>
-
-      {/* ===== Rest of page content goes here (NON gradient) ===== */}
-
-      <View style={styles.selfCareWrapper}>
-        <View style={styles.selfCareHeader}>
-          <Text style={styles.selfCareTitle}>Self Care </Text>
-          <Text style={styles.selfCareOffer}>Up to 50% off </Text>
-        </View>
-
-        <View style={styles.categoryGrid}>
-          {categories.map(item => (
-            <TouchableOpacity
-              key={item.id}
-              activeOpacity={0.8}
-              style={[
-                styles.categoryCard,
-                activeCategory == item.id && styles.activeCategoryCard,
-              ]}
-              onPress={() => {
-                setActiveCategory(item.id);
-
-                navigation.navigate('medicine_category', {
-                  categoryId: item.id,
-                  title: item.title,
-                  categories: categories, // 🔥 pass dynamic categories
-                });
-              }}
-            >
-              <Image
-                source={item.image}
-                style={styles.categoryImage}
-                resizeMode="contain"
-              />
-              <Text style={styles.categoryText}>{item.title}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-      </View>
-      <Animated.ScrollView
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={width - 32}
-        snapToAlignment="start"
-        decelerationRate="fast"
-        scrollEventThrottle={16}
-        contentContainerStyle={{ paddingHorizontal: 16 }}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { x: middleScrollX } } }],
-          { useNativeDriver: false },
-        )}
-      >
-        {homeData?.categories?.skincare?.map((item, index) => (
-          <View key={index} style={styles.promoCard}>
-            {/* LEFT SIDE */}
-            <View style={styles.promoLeft}>
-              <Image
-                source={{
-                  uri: item.image
-                    ? `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`
-                    : 'https://via.placeholder.com/100',
-                }}
-                style={styles.promoImage}
-                resizeMode="contain"
-              />
-            </View>
-
-            {/* RIGHT SIDE */}
-            <View style={styles.promoRight}>
-              <Text style={styles.promoText}>
-                Treat your{'\n'}skin to gentle{'\n'}care
+        {/* Hair Product */}
+        {/* ********************* */}
+        <View style={{ backgroundColor: '#ffc0cb', borderRadius: 25 }}>
+          <View style={styles.hairSection}>
+            {/* Header */}
+            <View style={styles.hairHeader}>
+              <Text style={styles.hairTitle}>
+                Explore our hair-care products{' '}
+                <Text style={styles.offerText}>Up to 40% off</Text>
               </Text>
-
               <TouchableOpacity
-                key={item.id}
-                style={styles.promoButton}
-                onPress={() => {
-                  navigation.navigate('ProductDetails', {
-                     productId: item.id, 
-                  });
-                }}
+                onPress={() =>
+                  navigation.navigate('Haircareviewall', {
+                    data: homeData?.categories?.haircare || [],
+                  })
+                }
               >
-                <Text style={styles.promoButtonText}>Order now</Text>
+                <Text style={styles.viewAll}>View all</Text>
               </TouchableOpacity>
+            </View>
+
+            {/* Grid */}
+            <View style={styles.productGrid}>
+              {(homeData?.categories?.haircare || []).slice(0, 6).map(item => (
+                <TouchableOpacity
+                  key={item.id}
+                  style={styles.productCard}
+                  activeOpacity={0.85}
+                  onPress={() =>
+                    navigation.navigate('ViewProductbyStore', {
+                      product: item,
+                      masterProductId:
+                        item?.id || item?.master_product_id || item?.product_id,
+                    })
+                  }
+                >
+                  <View style={styles.hairProductImageWrap}>
+                    <Image
+                      source={{
+                        uri: item.image
+                          ? `${S3_BASE_URL}${item.image}`
+                          : 'https://via.placeholder.com/100',
+                      }}
+                      style={styles.productImage}
+                    />
+                  </View>
+                  <Text numberOfLines={2} style={styles.productName}>
+                    {item.product_name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </View>
           </View>
-        ))}
-      </Animated.ScrollView>
-      <View style={styles.sliderTrack}>
-        <Animated.View
-          style={[
-            styles.sliderThumb,
-            {
-              transform: [
-                {
-                  translateX: middleScrollX.interpolate({
-                    inputRange: [0, (width - 32) * (middlebanner.length - 1)],
-                    outputRange: [0, 40],
-                    extrapolate: 'clamp',
-                  }),
-                },
-              ],
-            },
-          ]}
-        />
-      </View>
-
-      {/* Diabatic Section */}
-      {/* ********************** */}
-      <View style={styles.diabeticSection}>
-        {/* Header */}
-        <View style={styles.bestPickHeader}>
-          <Text style={styles.bestPickTitle}>Diabetic essential</Text>
-          <TouchableOpacity
-            onPress={() =>
-              navigation.navigate('diabetic_essential', {
-                title: 'Diabetic Essential',
-                data: DIABETIC_ESSENTIALS, // ✅ PASS DATA FROM HOME
-              })
-            }
-          >
-            <Text style={styles.viewAll}>View all</Text>
-          </TouchableOpacity>
         </View>
 
-        {/* Horizontal list */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 16 }}
-        >
-          {DIABETIC_ESSENTIALS.map(item => (
-            <View key={item.id} style={styles.bestPickCard}>
-              {/* The Badge Container - No absolute position used */}
-              <View style={styles.badgeWrapper}>
-                <ImageBackground
-                  source={require('../assets/quantity.png')} // Replace with your actual filename
-                  style={styles.discountBackgroundImage}
-                  resizeMode="contain"
-                >
-                  <Text style={styles.discountTextTop}>
-                    {item.discount.split('%')[0]}%
-                  </Text>
-                  <Text style={styles.discountTextBottom}>Off</Text>
-                </ImageBackground>
-              </View>
-              <Image source={item.image} style={styles.bestPickImage} />
-
-              <Text numberOfLines={2} style={styles.bestPickName}>
-                {item.name}
-              </Text>
-
-              <Text style={styles.mrp}>₹ {item.mrp}</Text>
-              <Text style={styles.price}>₹ {item.price}</Text>
-
-              <TouchableOpacity style={styles.addBtn}
-                onPress={() => addToCart(item.id)}>
-                <Text style={styles.addText}>ADD</Text>
-              </TouchableOpacity>
-            </View>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Hair Product */}
-      {/* ********************* */}
-      <View style={{ backgroundColor: '#ffc0cb', borderRadius: 25 }}>
-        <View style={styles.hairSection}>
-          {/* Header */}
-          <View style={styles.hairHeader}>
-            <Text style={styles.hairTitle}>
-              Explore our hair-care products{' '}
-              <Text style={styles.offerText}>Up to 40% off</Text>
-            </Text>
-            <TouchableOpacity>
+        {/* best picks section */}
+        <View style={styles.bestPickSection}>
+          <View style={styles.bestPickHeader}>
+            <Text style={styles.bestPickTitle}>Best picks for you</Text>
+            <TouchableOpacity
+              disabled={!homeData?.most_ordered}
+              onPress={() =>
+                navigation.navigate('bestpics', {
+                  title: 'Best picks for you',
+                  data: homeData?.most_ordered || [],
+                })
+              }
+            >
               <Text style={styles.viewAll}>View all</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Grid */}
-          <View style={styles.productGrid}>
-            {homeData?.categories?.haircare?.map(item => (
-              <TouchableOpacity key={item.id} style={styles.productCard}>
-                <Image
-                  source={{
-                    uri: item.image
-                      ? `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`
-                      : 'https://via.placeholder.com/100',
-                  }}
-                  style={styles.productImage}
-                />
-                <Text numberOfLines={2} style={styles.productName}>
-                  {item.product_name}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      </View>
-
-      {/* best picks section */}
-      <View style={styles.bestPickSection}>
-        <View style={styles.bestPickHeader}>
-          <Text style={styles.bestPickTitle}>Best picks for you</Text>
-          <TouchableOpacity
-            disabled={!homeData?.most_ordered}
-            onPress={() =>
-              navigation.navigate('bestpics', {
-                title: 'Best picks for you',
-                data: homeData?.most_ordered || [],
-              })
-            }
+          {/* Horizontal list */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 16 }}
           >
-            <Text style={styles.viewAll}>View all</Text>
-          </TouchableOpacity>
-        </View>
+            {homeData?.most_ordered?.map(item => {
+              const discountPercent = item.discount_percentage || 0;
+              const productKey = String(item.product_id);
+              const isAdded = !!cartItems[productKey];
 
-        {/* Horizontal list */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 16 }}
-        >
-          {homeData?.most_ordered?.map(item => {
-            const discountPercent = item.discount_percentage || 0;
+              return (
+                <View key={item.product_id} style={styles.bestPickCard}>
 
-            return (
-              <View key={item.product_id} style={styles.bestPickCard}>
+                  {discountPercent > 0 && (
+                    <View style={styles.badgeWrapper}>
+                      <ImageBackground
+                        source={require('../assets/quantity.png')}
+                        style={styles.discountBackgroundImage}
+                        resizeMode="contain"
+                      >
+                        <Text style={styles.discountTextTop}>
+                          {discountPercent}%
+                        </Text>
+                        <Text style={styles.discountTextBottom}>Off</Text>
+                      </ImageBackground>
+                    </View>
+                  )}
 
-                {discountPercent > 0 && (
-                  <View style={styles.badgeWrapper}>
-                    <ImageBackground
-                      source={require('../assets/quantity.png')}
-                      style={styles.discountBackgroundImage}
-                      resizeMode="contain"
-                    >
-                      <Text style={styles.discountTextTop}>
-                        {discountPercent}%
+                  <Image
+                    source={{
+                      uri: item.image
+                        ? `${S3_BASE_URL}${item.image}`
+                        : 'https://via.placeholder.com/100',
+                    }}
+                    style={styles.bestPickImage}
+                  />
+
+                  <Text numberOfLines={1} ellipsizeMode="tail" style={styles.bestPickName}>
+                    {item.name}
+                  </Text>
+
+                  <Text style={styles.bestPickMrp}>
+                    {item.mrp ? `₹ ${item.mrp}` : ' '}
+                  </Text>
+                  <Text style={styles.bestPickPrice}>₹ {item.price}</Text>
+
+                  <TouchableOpacity
+                    style={[styles.addBtn, isAdded && styles.inCartBtn]}
+                    onPress={() =>
+                      isAdded
+                        ? navigation.navigate('cart')
+                        : addToCart(item.product_id)
+                    }
+                    disabled={addingId === productKey}
+                  >
+                    {addingId === productKey ? (
+                      <ActivityIndicator size="small" color="#3D7FA6" />
+                    ) : (
+                      <Text style={[styles.addText, isAdded && styles.inCartText]}>
+                        {isAdded ? 'IN CART' : 'ADD'}
                       </Text>
-                      <Text style={styles.discountTextBottom}>Off</Text>
-                    </ImageBackground>
-                  </View>
-                )}
+                    )}
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </ScrollView>
+        </View>
+        {/* Article section  */}
+        {/* ************************* */}
 
+        <View style={styles.articleSection}>
+          {/* Header */}
+          <View style={styles.articleHeader}>
+            <View>
+              <Text style={styles.articleTitle}>Health articles</Text>
+              <Text style={styles.articleSubTitle}>
+                Stay informed with health advice
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() =>
+              navigation.navigate('Helth_Articles', {
+                title: 'Helth Articles',
+                data: homeData?.articles || [],
+              })
+            }>
+              <Text style={styles.viewAllText}>View all</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Horizontal Scroll List */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 15 }}
+          >
+            {homeData?.articles?.map(item => (
+              <View key={item.id} style={styles.articleCard}>
                 <Image
                   source={{
-                    uri: item.image
-                      ? `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`
-                      : 'https://via.placeholder.com/100',
+                    uri: `${S3_BASE_URL}${item.image}`,
                   }}
-                  style={styles.bestPickImage}
+                  style={styles.articleImage}
                 />
 
-                <Text numberOfLines={2} style={styles.bestPickName}>
-                  {item.name}
-                </Text>
+                <View style={styles.articleContent}>
+                  <Text numberOfLines={2} style={styles.cardTitle}>
+                    {item.headline}
+                  </Text>
 
-                {item.mrp && <Text style={styles.mrp}>₹ {item.mrp}</Text>}
-                <Text style={styles.price}>₹ {item.price}</Text>
+                  <Text numberOfLines={2} style={styles.cardDescription}>
+                    {item.summary}
+                  </Text>
 
-                <TouchableOpacity
-                  style={styles.addBtn}
-                  onPress={() => addToCart(item.product_id)}
-                >
-                  <Text style={styles.addText}>ADD</Text>
-                </TouchableOpacity>
+                  <Text style={styles.cardDate}>
+                    {item.published_date}
+                  </Text>
+                </View>
               </View>
-            );
-          })}
-        </ScrollView>
-      </View>
-      {/* Article section  */}
-      {/* ************************* */}
+            ))}
+          </ScrollView>
+        </View>
 
-      <View style={styles.articleSection}>
-        {/* Header */}
-        <View style={styles.articleHeader}>
-          <View>
-            <Text style={styles.articleTitle}>Health articles</Text>
-            <Text style={styles.articleSubTitle}>
-              Stay informed with health advice
+        {/* Customer Testimonials Section */}
+        {/* ******************************* */}
+        <View style={styles.sectionContainer}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { paddingHorizontal: 16, marginBottom: 15 },
+            ]}
+          >
+            From our happy customers
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 16 }}
+          >
+            {testimonialsData.map((item, index) => {
+              const testimonialTitle =
+                item?.title ||
+                (item?.rating ? `Rated ${item.rating}/5` : 'Happy customer');
+              const testimonialFeedback = item?.feedback || item?.comment || '';
+              const testimonialUserName =
+                item?.userName || item?.user_name || 'Customer';
+
+              return (
+              <View key={item?.id || index} style={styles.testimonialCard}>
+                <Image
+                  source={require('../assets/quoteicon.png')}
+                  style={styles.quoteIcon}
+                />
+                <Text style={styles.testimonialTitle}>{testimonialTitle}</Text>
+                <Text style={styles.testimonialFeedback}>{testimonialFeedback}</Text>
+                <View style={styles.userInfo}>
+                  <View style={styles.userAvatarPlaceholder}>
+                    {/* You can use a real Icon component here */}
+                    {/* <View style={styles.avatarCircle} /> */}
+                    <Image
+                      source={require('../assets/profilepicuser.png')}
+                      style={{ height: 20, width: 20, marginEnd: 6 }}
+                    />
+                  </View>
+                  <Text style={styles.userName}>{testimonialUserName}</Text>
+                </View>
+              </View>
+            )})}
+          </ScrollView>
+        </View>
+
+        <View style={styles.footerContainer}>
+          <Image
+            source={require('../assets/homepagebutton.png')}
+            style={styles.footerImage}
+            resizeMode="cover"
+          />
+        </View>
+      </ScrollView>
+      {toast.visible && (
+        <View
+          style={{
+            position: 'absolute',
+            top: 10,
+            left: 20,
+            right: 20,
+            backgroundColor:
+              toast.type === 'success'
+                ? '#4CAF50'
+                : toast.type === 'error'
+                  ? '#F44336'
+                  : '#FFA000',
+            padding: 12,
+            borderRadius: 10,
+            zIndex: 999,
+            elevation: 5,
+            flexDirection: 'row', // ✅ important for image + text
+            alignItems: 'center',
+          }}
+        >
+          {/* ✅ ADD IMAGE HERE */}
+          <Image
+            source={
+              toast.type === 'success'
+                ? require('../assets/done.png')
+                : toast.type === 'error'
+                  ? require('../assets/error.png')
+                  : require('../assets/warning.png')
+            }
+            style={{
+              width: 30,
+              height: 30,
+              marginRight: 10,
+              resizeMode: 'contain',
+            }}
+          />
+
+          {/* TEXT CONTENT */}
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#fff', fontWeight: 'bold' }}>
+              {toast.title}
+            </Text>
+            <Text style={{ color: '#fff', marginTop: 2 }}>
+              {toast.message}
             </Text>
           </View>
-          <TouchableOpacity onPress={() =>
-            navigation.navigate('Helth_Articles', {
-              title: 'Helth Articles',
-              data: homeData?.articles || [],
-            })
-          }>
-            <Text style={styles.viewAllText}>View all</Text>
-          </TouchableOpacity>
         </View>
-
-        {/* Horizontal Scroll List */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 15 }}
-        >
-          {homeData?.articles?.map(item => (
-            <View key={item.id} style={styles.articleCard}>
-              <Image
-                source={{
-                  uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`,
-                }}
-                style={styles.articleImage}
-              />
-
-              <View style={styles.articleContent}>
-                <Text numberOfLines={2} style={styles.cardTitle}>
-                  {item.headline}
-                </Text>
-
-                <Text numberOfLines={2} style={styles.cardDescription}>
-                  {item.summary}
-                </Text>
-
-                <Text style={styles.cardDate}>
-                  {item.published_date}
-                </Text>
-              </View>
-            </View>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Customer Testimonials Section */}
-      {/* ******************************* */}
-      <View style={styles.sectionContainer}>
-        <Text
-          style={[
-            styles.sectionTitle,
-            { paddingHorizontal: 16, marginBottom: 15 },
-          ]}
-        >
-          From our happy customers
-        </Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 16 }}
-        >
-          {TESTIMONIALS.map(item => (
-            <View key={item.id} style={styles.testimonialCard}>
-              <Image
-                source={require('../assets/quoteicon.png')}
-                style={styles.quoteIcon}
-              />
-              <Text style={styles.testimonialTitle}>{item.title}</Text>
-              <Text style={styles.testimonialFeedback}>{item.feedback}</Text>
-              <View style={styles.userInfo}>
-                <View style={styles.userAvatarPlaceholder}>
-                  {/* You can use a real Icon component here */}
-                  {/* <View style={styles.avatarCircle} /> */}
-                  <Image
-                    source={require('../assets/profilepicuser.png')}
-                    style={{ height: 20, width: 20, marginEnd: 6 }}
-                  />
-                </View>
-                <Text style={styles.userName}>{item.userName}</Text>
-              </View>
-            </View>
-          ))}
-        </ScrollView>
-      </View>
-
-      <View style={styles.footerContainer}>
-        <Image
-          source={require('../assets/homepagebutton.png')}
-          style={styles.footerImage}
-          resizeMode="cover"
-        />
-      </View>
-    </ScrollView>
+      )}
+      <HealthAIChatModal />
+    </>
   );
 };
 
@@ -1092,7 +1253,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingVertical: 6,
   },
+  inCartBtn: {
+    backgroundColor: '#034664',
+    borderColor: '#034664',
+  },
   addText: { color: '#3D7FA6', fontSize: 13, fontWeight: '600' },
+  inCartText: { color: '#fff' },
   articleCard: {
     backgroundColor: '#FFF',
     borderColor: '#EEE',
@@ -1158,6 +1324,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     marginTop: 8,
+    minHeight: 16,
+  },
+  bestPickMrp: {
+    color: '#888',
+    fontSize: 11,
+    marginTop: 4,
+    minHeight: 14,
+    textDecorationLine: 'line-through',
+  },
+  bestPickPrice: {
+    color: '#000',
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 8,
+    minHeight: 18,
   },
   bestPickSection: { marginTop: 16 },
   bestPickTitle: { color: '#000', fontSize: 16, fontWeight: '600' },
@@ -1272,10 +1453,10 @@ const styles = StyleSheet.create({
   locationRow: { alignItems: 'center', flexDirection: 'row', marginTop: 10 },
   locationText: {
     color: '#1E1E1E',
-    fontSize: 10,
-    fontWeight: '600',
-    marginLeft: 50,
-    lineHeight: 14,
+    fontSize: 11,
+    fontWeight: '500',
+    marginLeft: 6,
+    lineHeight: 15,
   },
   mrp: {
     color: '#888',
@@ -1292,6 +1473,18 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     padding: 15,
     width: '31%',
+  },
+  hairProductImageWrap: {
+    backgroundColor: '#fff',
+    width: '100%',
+    height: 90,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
   },
   productGrid: {
     flexDirection: 'row',
@@ -1453,7 +1646,6 @@ const styles = StyleSheet.create({
   },
   viewAllText: { color: '#276D94', fontSize: 14, fontWeight: '600' },
   footerContainer: {
-    marginTop: 20,
     width: '100%',
     height: 100,
     backgroundColor: '#ffffff',
@@ -1465,10 +1657,37 @@ const styles = StyleSheet.create({
     color: '#1E1E1E',
     marginBottom: 4,
   },
-  locationText: {
-    color: '#1E1E1E',
-    fontSize: 11,   // 👈 smaller font
-    fontWeight: '500',
-    marginLeft: 6,
+  prescriptionBox: {
+    backgroundColor: '#fff',
+    marginTop: 5,
+    marginHorizontal: 2,
+    borderRadius: 12,
+    padding: 12,
+    elevation: 2,
+  },
+  prescriptionTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  prescriptionInput: {
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 12,
+    padding: 10,
+    minHeight: 40,
+    textAlignVertical: 'top',
+    fontSize: 13,
+    marginBottom: 10,
+  },
+  saveBtn: {
+    backgroundColor: '#276D94',
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  saveBtnText: {
+    color: '#fff',
+    fontWeight: '600',
   },
 });

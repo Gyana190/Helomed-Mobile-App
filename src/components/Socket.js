@@ -1,6 +1,6 @@
 import { io } from 'socket.io-client';
 
-const socket = io('https://1gd5l43g-8009.inc1.devtunnels.ms/', {
+const socket = io('https://server.helomed.app/', {
   transports: ['websocket'],
   autoConnect: false,
 });

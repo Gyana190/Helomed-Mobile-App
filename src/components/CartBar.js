@@ -11,16 +11,24 @@ const CartBar = ({ cartItems = {}, products = [], searchResults = [] }) => {
 
     if (cartKeys.length === 0) return null;
 
-    // ✅ Calculate total amount
+    // Calculate full cart total even when some products are not in current category/search lists.
     const totalAmount = cartKeys.reduce((sum, key) => {
+        const quantity = Number(cartItems[key]?.quantity || 0);
         const product =
             products.find(p => String(p.id) === key) ||
             searchResults.find(p => String(p.id) === key);
 
-        if (!product) return sum;
+        const unitPrice = Number(
+            product?.price ?? cartItems[key]?.unit_price ?? 0
+        );
 
-        return sum + product.price * cartItems[key].quantity;
+        return sum + unitPrice * quantity;
     }, 0);
+
+    const totalQuantity = cartKeys.reduce(
+        (sum, key) => sum + Number(cartItems[key]?.quantity || 0),
+        0
+    );
 
     return (
         <View style={[
@@ -39,7 +47,9 @@ const CartBar = ({ cartItems = {}, products = [], searchResults = [] }) => {
 
                 <View>
                     <Text style={styles.amount}>₹{totalAmount.toFixed(2)}</Text>
-                    <Text style={styles.items}>{cartKeys.length} item</Text>
+                    <Text style={styles.items}>
+                        {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
+                    </Text>
                 </View>
             </View>
 

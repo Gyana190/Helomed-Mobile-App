@@ -304,14 +304,6 @@ const SignUp = () => {
               />
             </TouchableOpacity>
           </View>
-
-          <TouchableOpacity style={styles.locationButton}>
-            <Image
-              source={require('../assets/target.png')}
-              style={styles.locationIcon}
-            />
-            <Text style={styles.locationText}>Use current location</Text>
-          </TouchableOpacity>
         </View>
 
         <DatePicker

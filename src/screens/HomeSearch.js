@@ -12,28 +12,31 @@ import {
   Dimensions,
   ActivityIndicator,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import BASE_URL from '../constant/Url';
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
 
 const { width } = Dimensions.get('window');
 const DEFAULT_IMAGE = require('../assets/noimage.png');
-const IMAGE_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
+const IMAGE_BASE_URL = S3_BASE_URL;
 
 const HomeSearch = () => {
   const navigation = useNavigation();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState(1);
-  const [wishlist, setWishlist] = useState({});
+  const [wishlistItems, setWishlistItems] = useState({});
+  const [wishlistLoadingId, setWishlistLoadingId] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
   const [searchResults, setSearchResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [suggestionVisible, setSuggestionVisible] = useState(false);
   const [searchDone, setSearchDone] = useState(false);
   const [pharmacies, setPharmacies] = useState([]);
+  const [cartItems, setCartItems] = useState({});
+  const [cartLoadingId, setCartLoadingId] = useState(null);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -103,7 +106,7 @@ const HomeSearch = () => {
   //     ],
   //   },
   // ];
-
+ 
 
 
   const products = [
@@ -159,8 +162,8 @@ const HomeSearch = () => {
           : DEFAULT_IMAGE,
         rating: 4.2,
         reviews: "(0)",
-        distance: "N/A",
-        location: "N/A",
+        // distance: "N/A",
+        // location: "N/A",
       }));
 
       // 🔥 KEY CHANGE: append instead of replace
@@ -186,6 +189,13 @@ const HomeSearch = () => {
   React.useEffect(() => {
     fetchRetailers();
   }, []);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchWishlistItems();
+      fetchCartItems();
+    }, [])
+  );
 
 
   const loadMore = () => {
@@ -257,8 +267,8 @@ const HomeSearch = () => {
             : DEFAULT_IMAGE,
           rating: 4.2, // optional static
           reviews: "(0)",
-          distance: "N/A",
-          location: "N/A",
+          // distance: "N/A",
+          // location: "N/A",
         }));
 
         setSearchResults(formatted);
@@ -268,13 +278,18 @@ const HomeSearch = () => {
       else if (type === "PRODUCT") {
         const formatted = results.map(item => ({
           id: item.product_id,
+          retailer_product_id: item.retailer_product_id || item.product_id,
           name: item.product_name,
-          composition: "N/A", // not in API
-          companyName: "N/A",
-          mrp: item.price,
+          composition: item.salt_composition || "N/A",
+          companyName: item.brand_name || "N/A",
+          mrp: item.mrp || item.price,
           price: item.price,
           image: item.product_image
-            ? { uri: IMAGE_BASE_URL + item.product_image }
+            ? {
+              uri: item.product_image.startsWith('http')
+                ? item.product_image
+                : IMAGE_BASE_URL + item.product_image,
+            }
             : DEFAULT_IMAGE,
           storeName: item.shop_name,
         }));
@@ -321,19 +336,204 @@ const HomeSearch = () => {
     fetchSearchResults(name);
   };
 
+  const fetchWishlistItems = async () => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
 
+      const response = await axios.get(
+        `${BASE_URL}user-saved-products/`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
 
+      const list = response.data?.data?.products || [];
+      const wishlistMap = {};
 
-  const toggleWishlist = (item) => {
-    setWishlist(prev => {
-      const updated = { ...prev };
-      if (updated[item.id]) {
-        delete updated[item.id];
+      list.forEach(item => {
+        const productId = item.product?.retailer_product_id || item.product?.id;
+        if (productId !== undefined && productId !== null) {
+          wishlistMap[String(productId)] = {
+            wishlist_id: item.saved_product_id,
+          };
+        }
+      });
+
+      setWishlistItems(wishlistMap);
+    } catch (error) {
+      console.log('Wishlist fetch error:', error.response?.data || error.message);
+    }
+  };
+
+  const addToWishlist = async (productId) => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      const response = await axios.post(
+        `${BASE_URL}user-saved-products/`,
+        {
+          retailer_product_id: productId,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      return response.data?.data;
+    } catch (error) {
+      console.log('Add Wishlist Error:', error.response?.data || error.message);
+    }
+  };
+
+  const removeFromWishlist = async (id) => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      await axios.delete(
+        `${BASE_URL}user-saved-products/${id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+    } catch (error) {
+      console.log('Remove Wishlist Error:', error.response?.data || error.message);
+    }
+  };
+
+  const handleWishlist = async (item) => {
+    const productId = String(item.retailer_product_id || item.id);
+    const existing = wishlistItems[productId];
+
+    try {
+      setWishlistLoadingId(productId);
+
+      if (existing) {
+        await removeFromWishlist(existing.wishlist_id);
+
+        setWishlistItems(prev => {
+          const updated = { ...prev };
+          delete updated[productId];
+          return updated;
+        });
       } else {
-        updated[item.id] = true;
+        const res = await addToWishlist(item.retailer_product_id || item.id);
+        if (!res) return;
+
+        setWishlistItems(prev => ({
+          ...prev,
+          [productId]: {
+            wishlist_id: res.id,
+          },
+        }));
       }
-      return updated;
-    });
+    } catch (error) {
+      console.log('Wishlist toggle error:', error.response?.data || error.message);
+    } finally {
+      setWishlistLoadingId(null);
+    }
+  };
+
+  const fetchCartItems = async () => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.get(
+        `${BASE_URL}user-cart/cart`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      const itemsByRetailer = response.data?.data?.items_by_retailer || {};
+      const flatItems = Object.values(itemsByRetailer).flat();
+      const cartMap = {};
+
+      flatItems.forEach(item => {
+        const pid = item.product_id ?? item.product?.id ?? item.product?.product_id;
+        if (pid !== undefined && pid !== null) {
+          cartMap[String(pid)] = {
+            cart_item_id: item.id,
+            quantity: item.quantity,
+          };
+        }
+      });
+
+      setCartItems(cartMap);
+    } catch (error) {
+      console.log('Fetch Cart Error:', error.response?.data || error.message);
+    }
+  };
+
+  const handleAddToCart = async (item) => {
+    const productId = String(item.retailer_product_id || item.id);
+
+    try {
+      setCartLoadingId(productId);
+
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.post(
+        `${BASE_URL}user-cart/cart`,
+        {
+          retailer_product_id: productId,
+          quantity: 1,
+        },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      const cartData = response.data?.data;
+
+      setCartItems(prev => ({
+        ...prev,
+        [productId]: {
+          cart_item_id: cartData?.cart_item_id,
+          quantity: cartData?.quantity || 1,
+        },
+      }));
+    } catch (error) {
+      console.log('Add Cart Error:', error.response?.data || error.message);
+    } finally {
+      setCartLoadingId(null);
+    }
+  };
+
+  const handleRemoveFromCart = async (item) => {
+    const productId = String(item.retailer_product_id || item.id);
+
+    try {
+      setCartLoadingId(productId);
+
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const cartItemId = cartItems[productId]?.cart_item_id;
+      if (!cartItemId) return;
+
+      await axios.delete(
+        `${BASE_URL}user-cart/cart/item/${cartItemId}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      setCartItems(prev => {
+        const updated = { ...prev };
+        delete updated[productId];
+        return updated;
+      });
+    } catch (error) {
+      console.log('Remove Cart Error:', error.response?.data || error.message);
+    } finally {
+      setCartLoadingId(null);
+    }
   };
 
   const PharmacyCard = ({ item }) => (
@@ -358,14 +558,16 @@ const HomeSearch = () => {
         <Text style={styles.categoryText}>{item.address}</Text>
 
         <View style={styles.locationRow}>
-          <Text style={styles.deliveryTime}>{item.distance} • {item.location}</Text>
+          {/* <Text style={styles.deliveryTime}>{item.distance} • {item.location}</Text> */}
         </View>
       </View>
     </TouchableOpacity>
   );
 
   const ProductCard = ({ item }) => {
-    const isWishlisted = !!wishlist[item.id];
+    const productId = String(item.retailer_product_id || item.id);
+    const isWishlisted = !!wishlistItems[productId];
+    const isAdded = !!cartItems[productId];
 
 
     return (
@@ -374,21 +576,31 @@ const HomeSearch = () => {
         {/* ❤️ Wishlist Icon */}
         <TouchableOpacity
           style={styles.wishlistIconContainer}
-          onPress={() => toggleWishlist(item)}
+          onPress={() => handleWishlist(item)}
+          disabled={wishlistLoadingId === productId}
         >
-          <Image
-            source={
-              isWishlisted
-                ? require('../assets/Wishlist_field.png')
-                : require('../assets/wishlist_icon.png')
-            }
-            style={styles.wishlistIcon} resizeMode='contain'
-          />
+          {wishlistLoadingId === productId ? (
+            <ActivityIndicator size="small" color="#276D94" />
+          ) : (
+            <Image
+              source={
+                isWishlisted
+                  ? require('../assets/Wishlist_field.png')
+                  : require('../assets/wishlist_icon.png')
+              }
+              style={styles.wishlistIcon} resizeMode='contain'
+            />
+          )}
         </TouchableOpacity>
 
-        <View style={styles.imageSection}>
-          <Image source={item.image} style={styles.productImage} />
-        </View>
+        <TouchableOpacity onPress={() =>
+          navigation.navigate('ProductDetails', {
+            productId: item.retailer_product_id || item.id
+          })} style={styles.imageSection}>
+          <View style={styles.whiteImageContainer}>
+            <Image source={item.image} style={styles.productImage} />
+          </View>
+        </TouchableOpacity>
 
         <Text style={styles.productName} numberOfLines={2}>
           {item.name}
@@ -406,8 +618,20 @@ const HomeSearch = () => {
           <Text style={styles.priceMain}>₹{item.price}</Text>
         </View>
 
-        <TouchableOpacity style={styles.cartButton}>
-          <Text style={styles.cartButtonText}>Add To Cart</Text>
+        <TouchableOpacity
+          style={[styles.cartButton, isAdded && styles.inCartButton]}
+          onPress={() =>
+            isAdded
+              ? handleRemoveFromCart(item)
+              : handleAddToCart(item)
+          }
+          disabled={cartLoadingId === productId}
+        >
+          {cartLoadingId === productId ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (
+            <Text style={styles.cartButtonText}>{isAdded ? 'In Cart' : 'Add To Cart'}</Text>
+          )}
         </TouchableOpacity>
 
       </View>
@@ -663,13 +887,30 @@ const styles = StyleSheet.create({
   medicincard: {
     backgroundColor: '#F2F2F2',
     width: '48%',
-    borderRadius: 15,
+    borderRadius: 20,
     marginBottom: 15,
     padding: 10,
     elevation: 2,
+    justifyContent: 'space-between',
   },
-  imageSection: { paddingTop: 6 },
-  productImage: { width: '60%', height: 60, resizeMode: 'contain' },
+  imageSection: {
+    paddingTop: 6,
+    alignItems: 'center',
+    marginTop: -25,
+  },
+  whiteImageContainer: {
+    backgroundColor: '#fff',
+    width: '100%',
+    height: 90,
+    borderRadius: 15,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+  },
+  productImage: { width: '60%', height: '80%', resizeMode: 'contain' },
   productName: { fontSize: 13, fontWeight: '500', minHeight: 36, marginTop: 6 },
   storeText: { fontSize: 11, color: '#276D94', marginTop: 4, fontWeight: '500' },
   mrpText: { fontSize: 11, color: '#999', marginTop: 4 },
@@ -685,16 +926,23 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
   },
+  inCartButton: {
+    backgroundColor: '#034664',
+  },
   cartButtonText: { color: '#fff', fontSize: 12, fontWeight: '600' },
 
   // WISHLIST ICON (without absolute)
   wishlistIconContainer: {
+    width: 30,
+    height: 30,
     alignSelf: 'flex-end',
     backgroundColor: '#fff',
-    borderRadius: 20,
-    padding: 6,
+    borderRadius: 15,
+    justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: 6,
-    elevation: 5,
+    elevation: 2,
+    zIndex: 1,
   },
   wishlistIcon: { width: 20, height: 20, },
 

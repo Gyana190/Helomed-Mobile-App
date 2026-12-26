@@ -6,10 +6,12 @@ import {
   TouchableOpacity,
   Image,
   Alert,
+  Linking,
 } from 'react-native';
 import React from 'react';
 import { useNavigation, useRoute } from '@react-navigation/native';
-const IMAGE_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
+import { S3_BASE_URL } from '../constant/Url';
+const IMAGE_BASE_URL = S3_BASE_URL;
 
 /* ================= ORDER STATUS ================= */
 const ORDER_STATUS = {
@@ -103,10 +105,36 @@ const OrderDetails = () => {
 
   const retailer = order?.retailer || {};
 
-  const canCancel =
-    order?.order_status < ORDER_STATUS.OUT_FOR_DELIVERY &&
-    order?.order_status !== ORDER_STATUS.CANCELLED &&
-    order?.order_status !== ORDER_STATUS.REJECTED;
+  console.log("order details screen order:", order);
+  console.log("order details screen retailer:", retailer);
+
+  // Allow cancellation only while order is still in placed/requesting state.
+  const canCancel = order?.order_status === ORDER_STATUS.PLACED;
+
+  const handleCall = async () => {
+    const rawNumber =
+      retailer?.phone 
+    if (!rawNumber) {
+      Alert.alert('Phone Number Missing', 'No phone number is available for this store.');
+      return;
+    }
+
+    const phoneNumber = String(rawNumber).trim().replace(/[^\d+]/g, '');
+    const telUrl = `tel:${phoneNumber}`;
+
+    try {
+      const supported = await Linking.canOpenURL(telUrl);
+
+      if (!supported) {
+        Alert.alert('Unable to Call', 'This device cannot open the phone dialer.');
+        return;
+      }
+
+      await Linking.openURL(telUrl);
+    } catch (error) {
+      Alert.alert('Call Failed', 'Could not start the phone call. Please try again.');
+    }
+  };
 
   const handleCancel = () => {
     Alert.alert(
@@ -194,7 +222,7 @@ const OrderDetails = () => {
 
           </View>
 
-          <TouchableOpacity style={styles.callButton}>
+          <TouchableOpacity style={styles.callButton} onPress={handleCall}>
             <Image
               source={require('../assets/Calling.png')}   // your call image
               style={styles.callIcon}

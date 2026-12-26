@@ -5,7 +5,6 @@ import Notification from '../screens/Notification';
 import EditAddress from '../screens/EditAddress';
 import Cart from '../screens/Cart';
 import BestPics from '../screens/BestPics';
-import DiabeticEssential from '../screens/DiabeticEssential';
 import HelthArticles from '../screens/HelthArticles';
 import MedicinesSupplements from '../screens/MedicineSupplements';
 import ManageAddress from '../screens/ManageAdderes';
@@ -17,6 +16,16 @@ import Wishlist from '../screens/Wishlist';
 import ProductDetails from '../screens/ProductDetails';
 import PharmacyDetails from '../screens/PharmacyDetails';
 import EditProfile from '../screens/EditProfile';
+import TrackOrder from '../screens/TrackOrder';
+import HairCareViewAll from '../screens/HairCareViewAll';
+import ViewProductbyStore from '../screens/ViewProductbyStore';
+import MyPrescription from '../screens/MyPrescription';
+import TransactionHistory from '../screens/TransactionHistory';
+import MyRatings from '../screens/MyRatings';
+import AboutUs from '../screens/AboutUs';
+import Help from '../screens/Help';
+
+
 
 const Stack = createStackNavigator();
 
@@ -28,7 +37,6 @@ const AuthStack = () => {
       <Stack.Screen name='Edit_address' component={EditAddress}/>
       <Stack.Screen name='cart' component={Cart}/>
       <Stack.Screen name='bestpics' component={BestPics}/>
-      <Stack.Screen name='diabetic_essential' component={DiabeticEssential}/>
       <Stack.Screen name='Helth_Articles' component={HelthArticles}/>
       <Stack.Screen name='medicine_category' component={MedicinesSupplements}/>
       <Stack.Screen name='manage_adress' component={ManageAddress}/>
@@ -40,6 +48,14 @@ const AuthStack = () => {
       <Stack.Screen name='ProductDetails' component={ProductDetails}/>
       <Stack.Screen name='PharmacyDetails' component={PharmacyDetails}/>
       <Stack.Screen name='EditProfile' component={EditProfile}/>
+      <Stack.Screen name='TrackOrder' component={TrackOrder}/>
+      <Stack.Screen name='Haircareviewall'component={HairCareViewAll}/>
+      <Stack.Screen name='ViewProductbyStore' component={ViewProductbyStore}/>
+      <Stack.Screen name='MyPrescription' component={MyPrescription}/>
+      <Stack.Screen name='TransactionHistory' component={TransactionHistory}/>
+      <Stack.Screen name='Myratings' component={MyRatings}/>
+      <Stack.Screen name='AboutUs' component={AboutUs}/>
+      <Stack.Screen name='Help' component={Help}/>
     </Stack.Navigator>
   );
 };

@@ -58,6 +58,11 @@ const Profile = () => {
     }
   };
 
+
+  const openAboutUs = () => {
+    navigation.navigate('AboutUs');
+  };
+
   const MenuItem = ({ iconSource, label, onPress }) => (
     <TouchableOpacity
       style={styles.menuItem}
@@ -111,7 +116,7 @@ const Profile = () => {
         {/* Menu List */}
         <View style={styles.menuList}>
           <MenuItem
-            iconSource={require('../assets/managelocation.png')}
+            iconSource={require('../assets/location.png')}
             label="Manage Address"
             onPress={() => navigation.navigate('manage_adress')}
           />
@@ -121,17 +126,29 @@ const Profile = () => {
             onPress={() => navigation.navigate('Notification')}
           />
           <MenuItem
+            iconSource={require('../assets/myprecription.png')}
+            label="My Prescriptions"
+            onPress={() => navigation.navigate('MyPrescription')}
+          /> 
+          <MenuItem
             iconSource={require('../assets/rating.png')}
             label="My Ratings"
+            onPress={() => navigation.navigate('Myratings')}
           />
-          <MenuItem iconSource={require('../assets/help.png')} label="Help" />
+          <MenuItem
+            iconSource={require('../assets/help.png')}
+            label="Help"
+            onPress={() => navigation.navigate('Help')}
+          />
           <MenuItem
             iconSource={require('../assets/history.png')}
             label="Transaction History"
+            onPress={()=> navigation.navigate('TransactionHistory')}
           />
           <MenuItem
             iconSource={require('../assets/heloprofilelogo.png')}
             label="About us"
+            onPress={openAboutUs}
           />
         </View>
 

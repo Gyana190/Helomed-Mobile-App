@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,9 +12,61 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useRoute } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import BASE_URL from '../constant/Url';
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
+
+const normalizeImagePaths = (input) => {
+  const output = [];
+
+  const pushValue = (value) => {
+    if (!value) return;
+
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return;
+
+      if (
+        (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
+        (trimmed.startsWith('{') && trimmed.endsWith('}'))
+      ) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          pushValue(parsed);
+          return;
+        } catch (error) {
+          output.push(trimmed);
+          return;
+        }
+      }
+
+      output.push(trimmed);
+      return;
+    }
+
+    if (Array.isArray(value)) {
+      value.forEach(entry => pushValue(entry));
+      return;
+    }
+
+    if (typeof value === 'object') {
+      if (typeof value.uri === 'string') output.push(value.uri);
+      else if (typeof value.url === 'string') output.push(value.url);
+      else if (typeof value.path === 'string') output.push(value.path);
+      return;
+    }
+  };
+
+  pushValue(input);
+  return output.filter(Boolean);
+};
+
+const toImageUrl = (path) => {
+  if (!path) return null;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(path);
+  return hasScheme ? path : `${S3_BASE_URL}${path}`;
+};
 
 const ProductDetails = () => {
   const navigation = useNavigation();
@@ -26,6 +78,7 @@ const ProductDetails = () => {
   const [selectedImage, setSelectedImage] = useState(null);
   const [cartItems, setCartItems] = useState({});
   const [adding, setAdding] = useState(false);
+  const [buyingNow, setBuyingNow] = useState(false);
   const [wishlistItems, setWishlistItems] = useState({});
   const [wishlistLoading, setWishlistLoading] = useState(false);
   
@@ -36,17 +89,15 @@ const ProductDetails = () => {
     fetchWishlistItems(); // ✅ ADD
   }, []);
 
-  const images = product?.product_image
-    ? Array.isArray(product.product_image)
-      ? product.product_image
-      : [product.product_image]
-    : [];
+  const images = normalizeImagePaths(product?.product_image);
 
   useEffect(() => {
     if (images.length > 0) {
-      setSelectedImage(`https://helomed.s3.ap-south-2.amazonaws.com/${images[0]}`);
+      setSelectedImage(toImageUrl(images[0]));
+    } else {
+      setSelectedImage(null);
     }
-  }, [product]);
+  }, [product?.product_image]);
 
   const fetchProductDetails = async () => {
     try {
@@ -56,7 +107,7 @@ const ProductDetails = () => {
 
       const response = await axios.get(
         `${BASE_URL}user-products/products/${productId}`,
-        {
+        { 
           headers: { Authorization: `Bearer ${token}` },
         }
       );
@@ -75,7 +126,7 @@ const ProductDetails = () => {
   };
   // ************************************************************************
 
-  const fetchCartItems = async () => {
+  const fetchCartItems = useCallback(async () => {
     try {
       const token = await AsyncStorage.getItem("token");
 
@@ -110,7 +161,13 @@ const ProductDetails = () => {
     } catch (error) {
       console.log("Cart Fetch Error:", error);
     }
-  };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchCartItems();
+    }, [fetchCartItems])
+  );
 
 
   // *****************************************
@@ -140,6 +197,49 @@ const ProductDetails = () => {
       console.log("Add Cart Error:", error.response?.data);
     } finally {
       setAdding(false);
+    }
+  };
+
+  const handleBuyNow = async () => {
+    try {
+      if (isOutOfStock) {
+        navigation.navigate("cart", {
+          buyNow: true,
+          productId,
+          product,
+        });
+        return;
+      }
+
+      setBuyingNow(true);
+
+      const token = await AsyncStorage.getItem("token");
+
+      const res = await axios.post(
+        `${BASE_URL}user-cart/cart`,
+        {
+          retailer_product_id: productId,
+          quantity: 1,
+        },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      if (res.data?.success) {
+        await fetchCartItems();
+      }
+
+      navigation.navigate("cart", {
+        buyNow: true,
+        productId,
+        product,
+      });
+
+    } catch (error) {
+      console.log("Buy Now Error:", error.response?.data || error.message);
+    } finally {
+      setBuyingNow(false);
     }
   };
   // *********************************************************
@@ -319,7 +419,8 @@ const ProductDetails = () => {
           {/* Thumbnails */}
           <View style={styles.thumbnailContainer}>
             {images.map((img, index) => {
-              const uri = `https://helomed.s3.ap-south-2.amazonaws.com/${img}`;
+              const uri = toImageUrl(img);
+              if (!uri) return null;
               return (
                 <TouchableOpacity
                   key={index}
@@ -388,7 +489,7 @@ const ProductDetails = () => {
               </Text>
 
               <View style={styles.ratingBox}>
-                <Text style={styles.rating}>4.5</Text>
+                <Text style={styles.rating}>{product?.retailer?.average_rating ?? 0}</Text>
                 <Image
                   source={require('../assets/details_star.png')}
                   style={styles.star}
@@ -422,10 +523,10 @@ const ProductDetails = () => {
               <Text style={styles.pillText}>{product?.retailer?.address}</Text>
             </View>
 
-            <View style={styles.pill}>
+            {/* <View style={styles.pill}>
               <Image source={require('../assets/watch.png')} style={styles.smallIcon} />
               <Text style={styles.pillText}>{product?.delivery_time}</Text>
-            </View>
+            </View> */}
           </View>
         </View>
       </ScrollView>
@@ -465,8 +566,16 @@ const ProductDetails = () => {
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.buyBtn}>
-          <Text style={styles.buyText}>Buy Now</Text>
+        <TouchableOpacity
+          style={styles.buyBtn}
+          onPress={handleBuyNow}
+          disabled={buyingNow}
+        >
+          {buyingNow ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (
+            <Text style={styles.buyText}>Buy Now</Text>
+          )}
         </TouchableOpacity>
       </View>
 

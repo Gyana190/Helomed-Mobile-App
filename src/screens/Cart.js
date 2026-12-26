@@ -14,12 +14,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import BASE_URL from '../constant/Url';
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
 import { useFocusEffect } from '@react-navigation/native';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { requestGalleryPermission } from '../components/Permission';
-const S3_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
-
+import AppToast from '../components/AppTost';
 const { height } = Dimensions.get('window');
 
 const Cart = ({ navigation }) => {
@@ -33,10 +32,76 @@ const Cart = ({ navigation }) => {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [requiresPrescription, setRequiresPrescription] = useState(false);
   const [isPrescriptionUploaded, setIsPrescriptionUploaded] = useState(false);
+  const [hasOfflineStoreItem, setHasOfflineStoreItem] = useState(false);
+  const [toast, setToast] = useState({
+    visible: false,
+    type: 'warning',
+    title: '',
+    message: '',
+  });
   const isDisabled =
     (requiresPrescription && !isPrescriptionUploaded) ||
-    !selectedAddress;
+    !selectedAddress ||
+    hasOfflineStoreItem;
   const [prescriptionUrl, setPrescriptionUrl] = useState(null);
+
+  const showToast = (type, title, message) => {
+    setToast({
+      visible: true,
+      type,
+      title,
+      message,
+    });
+  };
+
+  const hasOfflineRetailer = (itemsByRetailer = {}) => {
+    const groups = Object.values(itemsByRetailer);
+
+    return groups.some(group => {
+      if (Array.isArray(group)) {
+        return group.some(item => item?.retailer?.is_online === false);
+      }
+
+      if (!group || typeof group !== 'object') return false;
+
+      if (group?.retailer?.is_online === false) return true;
+
+      if (Array.isArray(group?.items)) {
+        return group.items.some(item => item?.retailer?.is_online === false);
+      }
+
+      return false;
+    });
+  };
+
+  const getImageUrl = (input) => {
+    if (!input) return null;
+
+    const normalize = (value) => {
+      if (!value) return null;
+      if (typeof value === 'string') return value;
+      if (Array.isArray(value)) {
+        for (const entry of value) {
+          const normalized = normalize(entry);
+          if (normalized) return normalized;
+        }
+        return null;
+      }
+      if (typeof value === 'object') {
+        if (typeof value.uri === 'string') return value.uri;
+        if (typeof value.url === 'string') return value.url;
+        if (typeof value.path === 'string') return value.path;
+        if (typeof value.image === 'string') return value.image;
+      }
+      return null;
+    };
+
+    const rawPath = normalize(input);
+    if (!rawPath) return null;
+
+    const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(rawPath);
+    return hasScheme ? rawPath : `${S3_BASE_URL}${rawPath}`;
+  };
 
 
   /* ================= FETCH CART ================= */
@@ -53,6 +118,7 @@ const Cart = ({ navigation }) => {
       );
       console.log('Cart Response:', response);
       const itemsByRetailer = response.data?.data?.items_by_retailer || {};
+      setHasOfflineStoreItem(hasOfflineRetailer(itemsByRetailer));
 
       const flatItems = Object.values(itemsByRetailer)
         .flat()
@@ -65,12 +131,8 @@ const Cart = ({ navigation }) => {
           save:
             (item.product?.mrp || 0) - (item.price || 0),
           quantity: item.quantity || 1,
-          image: item.product?.product_image
-            ? {
-              uri: item.product.product_image.startsWith('http')
-                ? item.product.product_image
-                : `${S3_BASE_URL}${item.product.product_image}`,
-            }
+          image: getImageUrl(item.product?.product_image)
+            ? { uri: getImageUrl(item.product?.product_image) }
             : require('../assets/noimage.png'),
         }));
 
@@ -122,8 +184,6 @@ const Cart = ({ navigation }) => {
       setSummaryLoading(true);
 
       const token = await AsyncStorage.getItem('token');
-      const S3_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
-
       // Get manually selected address
       const storedAddress = await AsyncStorage.getItem('selected_address');
       const parsedAddress = storedAddress ? JSON.parse(storedAddress) : null;
@@ -149,6 +209,7 @@ const Cart = ({ navigation }) => {
       /* ================= CART ITEMS ================= */
 
       const itemsByRetailer = data?.cart?.items_by_retailer || {};
+      setHasOfflineStoreItem(hasOfflineRetailer(itemsByRetailer));
       const requiresRx = data?.cart?.requires_prescription || false;
       setRequiresPrescription(requiresRx);
 
@@ -163,12 +224,8 @@ const Cart = ({ navigation }) => {
             save: (item.product?.mrp || 0) - (item.price || 0),
             quantity: item.quantity || 1,
             retailerId: item.product?.retailer_id || null,
-            image: item.product?.product_image
-              ? {
-                uri: item.product.product_image.startsWith('http')
-                  ? item.product.product_image
-                  : `${S3_BASE_URL}${item.product.product_image}`,
-              }
+            image: getImageUrl(item.product?.product_image)
+              ? { uri: getImageUrl(item.product?.product_image) }
               : require('../assets/noimage.png'),
           }))
         );
@@ -193,14 +250,23 @@ const Cart = ({ navigation }) => {
       });
 
     } catch (error) {
-      const errMsg = error.response?.data?.message;
+      const responseMessage = error.response?.data?.message;
+      const fallbackMessage =
+        responseMessage ||
+        error.response?.data?.error ||
+        error.message ||
+        'Unknown checkout summary error';
 
-      if (errMsg === "Address not found or inactive") {
+      if (responseMessage === "Address not found or inactive") {
         setSelectedAddress(null);   // 👈 IMPORTANT
         setCartSummary(null);
       }
 
-      console.log('Checkout Summary Error:', errMsg);
+      console.log('Checkout Summary Error:', fallbackMessage);
+
+      if (error.response?.data) {
+        console.log('Checkout Summary Error Response:', error.response.data);
+      }
     } finally {
       setSummaryLoading(false);
     }
@@ -213,6 +279,12 @@ const Cart = ({ navigation }) => {
       fetchSummary();
     }, [])
   );
+
+  useEffect(() => {
+    if (hasOfflineStoreItem) {
+      showToast('warning', 'Store Closed', 'One of your product stores is closed');
+    }
+  }, [hasOfflineStoreItem]);
 
 
   const handleUploadPrescription = async () => {
@@ -319,32 +391,50 @@ const Cart = ({ navigation }) => {
 
   if (loading) {
     return (
-      <View style={styles.emptyContainer}>
-        <ActivityIndicator size="large" color="#1f6fae" />
-      </View>
+      <>
+        <View style={styles.emptyContainer}>
+          <ActivityIndicator size="large" color="#1f6fae" />
+        </View>
+        <AppToast
+          visible={toast.visible}
+          type={toast.type}
+          title={toast.title}
+          message={toast.message}
+          onHide={() => setToast(prev => ({ ...prev, visible: false }))}
+        />
+      </>
     );
   }
 
   /* ================= EMPTY STATE ================= */
   if (cartItems.length === 0) {
     return (
-      <View style={styles.emptyContainer}>
-        <Image
-          source={require('../assets/emptycart.png')}
-          style={styles.emptyImage}
-          resizeMode="contain"
+      <>
+        <View style={styles.emptyContainer}>
+          <Image
+            source={require('../assets/emptycart.png')}
+            style={styles.emptyImage}
+            resizeMode="contain"
+          />
+          <Text style={styles.emptyTitle}>Your cart looks empty</Text>
+          <Text style={styles.emptySubtitle}>
+            Add item to your cart to proceed
+          </Text>
+          <TouchableOpacity
+            style={styles.shopBtn}
+            onPress={() => navigation.goBack()}
+          >
+            <Text style={styles.shopBtnText}>Add Items</Text>
+          </TouchableOpacity>
+        </View>
+        <AppToast
+          visible={toast.visible}
+          type={toast.type}
+          title={toast.title}
+          message={toast.message}
+          onHide={() => setToast(prev => ({ ...prev, visible: false }))}
         />
-        <Text style={styles.emptyTitle}>Your cart looks empty</Text>
-        <Text style={styles.emptySubtitle}>
-          Add item to your cart to proceed
-        </Text>
-        <TouchableOpacity
-          style={styles.shopBtn}
-          onPress={() => navigation.goBack()}
-        >
-          <Text style={styles.shopBtnText}>Add Items</Text>
-        </TouchableOpacity>
-      </View>
+      </>
     );
   }
 
@@ -376,7 +466,7 @@ const Cart = ({ navigation }) => {
 
             <View style={styles.saveBox}>
               <Text style={styles.saveText}>
-                You Save ₹ {item.save * item.quantity}
+                You Save ₹ {(item.save * item.quantity).toFixed(2)}
               </Text>
             </View>
           </View>
@@ -403,8 +493,9 @@ const Cart = ({ navigation }) => {
   );
 
   return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <View style={{ flex: 1, backgroundColor: '#fff' }}>
+    <>
+      <SafeAreaView style={{ flex: 1 }}>
+        <View style={{ flex: 1, backgroundColor: '#fff' }}>
 
         {/* SCROLLABLE CONTENT */}
         <ScrollView
@@ -678,7 +769,15 @@ const Cart = ({ navigation }) => {
           </View>
         </Animated.View>
       </View >
-    </SafeAreaView >
+      </SafeAreaView >
+      <AppToast
+        visible={toast.visible}
+        type={toast.type}
+        title={toast.title}
+        message={toast.message}
+        onHide={() => setToast(prev => ({ ...prev, visible: false }))}
+      />
+    </>
   );
 };
 
@@ -712,7 +811,7 @@ const styles = StyleSheet.create({
   productImg: { width: 60, height: 60, resizeMode: 'contain' },
   itemInfo: { flex: 1, marginLeft: 10 },
   itemName: { fontWeight: '600' },
-  deleteIcon: { width: 12, height: 12, },
+  deleteIcon: { width: 18, height: 18, },
   weight: { fontSize: 12, color: '#777', marginVertical: 4 },
   priceRow: { flexDirection: 'row' },
   price: { fontWeight: 'bold', marginRight: 6 },

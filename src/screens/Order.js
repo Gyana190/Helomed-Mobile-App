@@ -9,15 +9,17 @@ import {
   Platform,
   ActivityIndicator,
 } from 'react-native';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ScrollView } from 'react-native-gesture-handler';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import axios from 'axios';
-import BASE_URL from '../constant/Url';
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io } from "socket.io-client";
-const IMAGE_BASE_URL = "https://helomed.s3.ap-south-2.amazonaws.com/";
+import OrderRatingModal from '../components/OrderRatingModal';
+import AppToast from '../components/AppTost';
+const IMAGE_BASE_URL = S3_BASE_URL;
 
 
 const mapOrderStatus = status => {
@@ -106,8 +108,10 @@ const OrderCard = ({ item }) => {
             <TouchableOpacity
               style={styles.trackBtn}
               onPress={() => {
-                // navigate to tracking screen
-                console.log("Track clicked", item.id);
+                navigation.navigate('TrackOrder', {
+                  order: item.fullOrder,
+                  orderId: item.orderId || item.id,
+                });
               }}
             >
               <Text style={styles.trackText}>Track</Text>
@@ -154,6 +158,24 @@ const Order = () => {
   const [page, setPage] = useState(1);
   const limit = 10;
   const [hasMore, setHasMore] = useState(true);
+  const [showRatingModal, setShowRatingModal] = useState(false);
+  const [ratingTargetOrder, setRatingTargetOrder] = useState(null);
+  const promptedCompletedOrdersRef = useRef(new Set());
+  const [toast, setToast] = useState({
+    visible: false,
+    type: 'success',
+    title: '',
+    message: '',
+  });
+
+  const showToast = (type, title, message) => {
+    setToast({
+      visible: true,
+      type,
+      title,
+      message,
+    });
+  };
 
   // ✅ 1. Hard Reset when navigation type changes
   useEffect(() => {
@@ -174,13 +196,9 @@ const Order = () => {
       try {
         const rawToken = await AsyncStorage.getItem("token");
         if (!rawToken) return;
-
-        // ✅ FIX 1: Sanitize the token (Remove extra quotes from AsyncStorage)
         const cleanToken = rawToken.replace(/"/g, '').trim();
 
-        // ✅ FIX 2: Connect using the documented 'auth' pattern
-        // This triggers the Backend's automatic room joining (user_{userId})
-        socket = io("https://helo.thynxai.cloud", {
+        socket = io("https://server.helomed.app/", {
           transports: ["websocket"],
           auth: {
             token: cleanToken
@@ -193,33 +211,54 @@ const Order = () => {
           console.log("✅ Connected to User Room with Socket ID:", socket.id);
         });
 
-        // ✅ FIX 3: Listen to ALL events mentioned in your documentation
         socket.on("order_placed", (payload) => {
           console.log("📦 Order Placed:", payload);
-          fetchOrders(); // Refresh the list
+          fetchOrders();
         });
 
         socket.on("order_status_updated", (payload) => {
           console.log("📊 Order Status Update:", payload);
 
+          let completedOrderToRate = null;
+
           setOrders((prevOrders) =>
             prevOrders.map((order) => {
               if (String(order.id) === String(payload.order_id)) {
-                return {
+                const mappedStatus = mapOrderStatus(payload.order_status);
+                const updatedOrder = {
                   ...order,
-                  status: mapOrderStatus(payload.order_status),
+                  status: mappedStatus,
                   fullOrder: {
                     ...order.fullOrder,
                     order_status: payload.order_status,
                   },
                 };
+
+                const promptKey = String(order.id);
+                if (
+                  mappedStatus === 'Completed' &&
+                  order.status !== 'Completed' &&
+                  !promptedCompletedOrdersRef.current.has(promptKey)
+                ) {
+                  completedOrderToRate = updatedOrder;
+                }
+
+                return {
+                  ...updatedOrder,
+                };
               }
               return order;
             })
           );
+
+          if (completedOrderToRate) {
+            const promptKey = String(completedOrderToRate.id);
+            promptedCompletedOrdersRef.current.add(promptKey);
+            setRatingTargetOrder(completedOrderToRate);
+            setShowRatingModal(true);
+          }
         });
 
-        // Added payment update listener from documentation
         socket.on("payment_status_updated", (payload) => {
           console.log("💳 Payment Status Update:", payload);
           fetchOrders();
@@ -330,6 +369,95 @@ const Order = () => {
 
   const clearDates = () => { setStartDate(''); setEndDate(''); };
 
+  const handleRatingModalClose = () => {
+    setShowRatingModal(false);
+    setRatingTargetOrder(null);
+  };
+
+  const handleRatingSubmit = async (payload) => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+
+      if (!token) {
+        showToast('error', 'Error', 'Please login again to submit feedback.');
+        return;
+      }
+
+      const orderId = Number(payload?.order?.fullOrder?.id || payload?.order?.id);
+      if (!orderId) {
+        showToast('error', 'Error', 'Unable to identify order for feedback.');
+        return;
+      }
+
+      const fallbackCustomerId = Number(
+        payload?.order?.fullOrder?.customer_id ||
+        payload?.order?.fullOrder?.user_id ||
+        payload?.order?.fullOrder?.customer?.id ||
+        payload?.order?.fullOrder?.user?.id
+      );
+
+      let customerId = fallbackCustomerId;
+
+      if (!customerId) {
+        try {
+          const profileRes = await axios.get(`${BASE_URL}user/profile`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          customerId = Number(profileRes?.data?.data?.id || profileRes?.data?.id);
+        } catch (profileError) {
+          console.log('Profile lookup error for feedback:', profileError?.response?.data || profileError?.message);
+        }
+      }
+
+      if (!customerId) {
+        showToast('error', 'Error', 'Unable to identify customer for feedback.');
+        return;
+      }
+
+      const deliveryComment = (payload?.deliveryComment || payload?.comment || '').trim();
+      const retailerComment = (payload?.retailerComment || '').trim();
+
+      await Promise.all([
+        axios.post(
+          `${BASE_URL}feedback/create-feedback`,
+          {
+            order_id: orderId,
+            customer_id: customerId,
+            target_role: 2,
+            rating: Number(payload?.retailerRating),
+            comment: retailerComment,
+          },
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        ),
+        axios.post(
+          `${BASE_URL}feedback/create-feedback`,
+          {
+            order_id: orderId,
+            customer_id: customerId,
+            target_role: 4,
+            rating: Number(payload?.deliveryPartnerRating),
+            comment: deliveryComment,
+          },
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        ),
+      ]);
+
+      showToast('success', 'Success', 'Feedback submitted successfully.');
+      handleRatingModalClose();
+    } catch (error) {
+      const serverMessage =
+        error?.response?.data?.message ||
+        error?.response?.data?.error ||
+        'Unable to submit feedback. Please try again.';
+      showToast('error', 'Error', serverMessage);
+      console.log('Feedback submit error:', error?.response?.data || error?.message);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.screenHeader}>
@@ -390,6 +518,21 @@ const Order = () => {
       {showPicker && (
         <DateTimePicker value={new Date()} mode="date" display={Platform.OS === 'ios' ? 'spinner' : 'default'} onChange={onDateChange} />
       )}
+
+      <OrderRatingModal
+        visible={showRatingModal}
+        order={ratingTargetOrder}
+        onClose={handleRatingModalClose}
+        onSubmit={handleRatingSubmit}
+      />
+
+      <AppToast
+        visible={toast.visible}
+        type={toast.type}
+        title={toast.title}
+        message={toast.message}
+        onHide={() => setToast(prev => ({ ...prev, visible: false }))}
+      />
     </View>
   );
 };

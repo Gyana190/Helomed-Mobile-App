@@ -6,7 +6,6 @@ import {
     TouchableOpacity,
     Image,
     ActivityIndicator,
-    Alert,
 } from 'react-native';
 import React, { useState, useEffect } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,6 +13,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BASE_URL from '../constant/Url';
+import AppToast from '../components/AppTost';
 
 const ManageAddress = () => {
     const navigation = useNavigation();
@@ -22,6 +22,21 @@ const ManageAddress = () => {
     const [addressData, setAddressData] = useState([]);
     const [loading, setLoading] = useState(true);
     const [openMenuIndex, setOpenMenuIndex] = useState(null);
+    const [toast, setToast] = useState({
+        visible: false,
+        type: 'success',
+        title: '',
+        message: '',
+    });
+
+    const showToast = (type, title, message) => {
+        setToast({
+            visible: true,
+            type,
+            title,
+            message,
+        });
+    };
 
     useEffect(() => {
         const unsubscribe = navigation.addListener('focus', () => {
@@ -67,6 +82,7 @@ const ManageAddress = () => {
                 error.response?.data || error.message
             );
             setAddressData([]);
+            showToast('error', 'Error', 'Unable to fetch addresses');
         } finally {
             setLoading(false);
         }
@@ -74,44 +90,34 @@ const ManageAddress = () => {
 
 
     const handleDeleteAddress = async (id) => {
-        Alert.alert(
-            'Delete Address',
-            'Are you sure you want to delete this address?',
-            [
-                { text: 'Cancel', style: 'cancel' },
+        try {
+            const token = await AsyncStorage.getItem('token');
+
+            const response = await axios.delete(
+                `${BASE_URL}user-address/address/${id}`,
                 {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            const token = await AsyncStorage.getItem('token');
-
-                            const response = await axios.delete(
-                                `${BASE_URL}user-address/address/${id}`,
-                                {
-                                    headers: {
-                                        Authorization: `Bearer ${token}`,
-                                    },
-                                }
-                            );
-
-                            if (response.data?.success) {
-                                setAddressData((prev) =>
-                                    prev.filter((item) => item.id !== id)
-                                );
-
-                                setOpenMenuIndex(null);
-                            }
-                        } catch (error) {
-                            console.log(
-                                'Delete Error:',
-                                error.response?.data || error.message
-                            );
-                        }
+                    headers: {
+                        Authorization: `Bearer ${token}`,
                     },
-                },
-            ]
-        );
+                }
+            );
+
+            if (response.data?.success) {
+                setAddressData((prev) =>
+                    prev.filter((item) => item.id !== id)
+                );
+                setOpenMenuIndex(null);
+                showToast('success', 'Success', 'Address deleted successfully');
+            } else {
+                showToast('error', 'Error', 'Unable to delete address');
+            }
+        } catch (error) {
+            console.log(
+                'Delete Error:',
+                error.response?.data || error.message
+            );
+            showToast('error', 'Error', 'Unable to delete address');
+        }
     };
 
 
@@ -185,6 +191,7 @@ const ManageAddress = () => {
                                     }
                                 } catch (error) {
                                     console.log('Address Save Error:', error);
+                                    showToast('error', 'Error', 'Unable to select address');
                                 }
                             }}
                         >
@@ -252,6 +259,14 @@ const ManageAddress = () => {
                     ))}
 
             </ScrollView>
+
+            <AppToast
+                visible={toast.visible}
+                type={toast.type}
+                title={toast.title}
+                message={toast.message}
+                onHide={() => setToast((prev) => ({ ...prev, visible: false }))}
+            />
         </SafeAreaView>
     );
 };

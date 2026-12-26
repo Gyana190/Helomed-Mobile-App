@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import React from 'react';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import { S3_BASE_URL } from '../constant/Url';
 
 const HelthArticles = () => {
     const navigation = useNavigation();
@@ -44,7 +45,7 @@ const HelthArticles = () => {
                         <Image
                             source={{
                                 uri: item.image
-                                    ? `https://helomed.s3.ap-south-2.amazonaws.com/${item.image}`
+                                    ? `${S3_BASE_URL}${item.image}`
                                     : 'https://via.placeholder.com/300'
                             }}
                             style={styles.articleImage}

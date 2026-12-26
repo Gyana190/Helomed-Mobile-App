@@ -13,6 +13,7 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BASE_URL from '../constant/Url';
 import RazorpayCheckout from 'react-native-razorpay';
+import AppToast from '../components/AppTost';
 
 const PaymentMethod = () => {
     const route = useRoute();
@@ -23,6 +24,21 @@ const PaymentMethod = () => {
     const [selectedPayment, setSelectedPayment] = useState(null);
     const [isChecked, setIsChecked] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [toast, setToast] = useState({
+        visible: false,
+        type: 'success',
+        title: '',
+        message: '',
+    });
+
+    const showToast = (type, title, message) => {
+        setToast({
+            visible: true,
+            type,
+            title,
+            message,
+        });
+    };
 
 
 
@@ -35,12 +51,12 @@ const PaymentMethod = () => {
 
         try {
             if (!selectedAddress?.id) {
-                alert("Please select delivery address");
+                showToast('warning', 'Warning', 'Please select delivery address');
                 return;
             }
 
             if (!selectedPayment) {
-                alert("Please select payment method");
+                showToast('warning', 'Warning', 'Please select payment method');
                 return;
             }
 
@@ -54,7 +70,7 @@ const PaymentMethod = () => {
                 {
                     address_id: selectedAddress.id,
                     payment_mode: paymentMode,
-                   
+
                     prescription: requiresPrescription ? prescriptionUrl : null,
                 },
                 {
@@ -73,7 +89,7 @@ const PaymentMethod = () => {
             }
 
             if (!razorpay?.razorpay_order_id) {
-                alert("Payment initialization failed");
+                showToast('error', 'Error', 'Payment initialization failed');
                 return;
             }
 
@@ -117,19 +133,20 @@ const PaymentMethod = () => {
 
                     } catch (err) {
                         console.log("Verification Failed:", err.response?.data || err.message);
-                        alert("Payment verification failed");
+                        showToast('error', 'Error', 'Payment verification failed');
                     }
                 })
                 .catch((error) => {
                     console.log("Razorpay Error:", error);
 
                     if (error?.description !== 'Payment cancelled by user') {
-                        alert("Payment failed");
+                        showToast('error', 'Error', 'Payment failed');
                     }
                 });
 
         } catch (error) {
             console.log("Checkout Error:", error.response?.data || error.message);
+            showToast('error', 'Error', 'Unable to place order. Please try again.');
         } finally {
             setLoading(false);
         }
@@ -185,8 +202,10 @@ const PaymentMethod = () => {
 
                     {/* Net Banking */}
                     <TouchableOpacity
-                        style={styles.rowBetween}
-                        onPress={() => setSelectedPayment('Pay now')}
+                        // style={styles.rowBetween}
+                        // onPress={() => setSelectedPayment('Pay now')} (for enable oninepaynemt uncomment this)
+                        style={[styles.rowBetween, { opacity: 0.4 }]} // faded UI
+                        disabled={true} // disable click
                     >
                         <View>
                             <View style={styles.row}>
@@ -332,6 +351,14 @@ const PaymentMethod = () => {
                     <Text style={styles.payText}>{getButtonText()}</Text>
                 </TouchableOpacity>
             </View>
+
+            <AppToast
+                visible={toast.visible}
+                type={toast.type}
+                title={toast.title}
+                message={toast.message}
+                onHide={() => setToast(prev => ({ ...prev, visible: false }))}
+            />
 
         </SafeAreaView>
     );

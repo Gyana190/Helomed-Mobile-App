@@ -10,10 +10,14 @@ import {
     TextInput,
     ScrollView,
     ActivityIndicator,
+    Alert,
+    Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import BASE_URL from '../constant/Url';
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
+import { launchImageLibrary } from 'react-native-image-picker';
+import { requestGalleryPermissionStatus } from '../components/Permission';
 
 
 
@@ -27,6 +31,7 @@ const EditProfile = () => {
     });
 
     const [loading, setLoading] = useState(false);
+    const [selectedImage, setSelectedImage] = useState(null);
 
     useEffect(() => {
         fetchProfile();
@@ -84,18 +89,42 @@ const EditProfile = () => {
 
         const token = await AsyncStorage.getItem('token');
 
-        const response = await axios.put(
-            `${BASE_URL}user/profile`,
-            {
-                name: profile.name,
-                email: profile.email,
-            },
-            {
-                headers: {
-                    Authorization: `Bearer ${token}`,
+        let response;
+
+        if (selectedImage) {
+            const formData = new FormData();
+            formData.append('name', profile.name);
+            formData.append('email', profile.email);
+            formData.append('profile_picture', {
+                uri: selectedImage.uri,
+                type: selectedImage.type || 'image/jpeg',
+                name: selectedImage.fileName || 'profile.jpg',
+            });
+
+            response = await axios.put(
+                `${BASE_URL}user/profile`,
+                formData,
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        'Content-Type': 'multipart/form-data',
+                    },
+                }
+            );
+        } else {
+            response = await axios.put(
+                `${BASE_URL}user/profile`,
+                {
+                    name: profile.name,
+                    email: profile.email,
                 },
-            }
-        );
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                }
+            );
+        }
 
         console.log("Update success:", response.data);
 
@@ -110,6 +139,59 @@ const EditProfile = () => {
         setLoading(false);
     }
 };
+
+    const handlePickProfileImage = async () => {
+        if (loading) return;
+
+        const permissionStatus = await requestGalleryPermissionStatus();
+
+        if (permissionStatus !== 'granted') {
+            if (permissionStatus === 'blocked') {
+                Alert.alert(
+                    'Permission Blocked',
+                    'Please enable gallery permission from settings to change profile picture.',
+                    [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                            text: 'Open Settings',
+                            onPress: () => {
+                                Linking.openSettings().catch(() => {
+                                    Alert.alert('Error', 'Unable to open settings');
+                                });
+                            },
+                        },
+                    ],
+                );
+            } else {
+                Alert.alert(
+                    'Permission Required',
+                    'Please allow gallery permission to change profile picture',
+                );
+            }
+            return;
+        }
+
+        launchImageLibrary(
+            {
+                mediaType: 'photo',
+                quality: 0.8,
+                selectionLimit: 1,
+            },
+            response => {
+                if (response.didCancel) return;
+
+                if (response.errorCode) {
+                    Alert.alert('Error', response.errorMessage || 'Unable to open gallery');
+                    return;
+                }
+
+                const image = response.assets?.[0];
+                if (!image?.uri) return;
+
+                setSelectedImage(image);
+            },
+        );
+    };
 
     return (
         <ScrollView
@@ -134,15 +216,17 @@ const EditProfile = () => {
                     <View style={styles.profileCircle}>
                         <Image
                             source={
-                                profile?.profile_picture
-                                    ? { uri: `https://helomed.s3.ap-south-2.amazonaws.com/${profile.profile_picture}` }
+                                selectedImage?.uri
+                                    ? { uri: selectedImage.uri }
+                                    : profile?.profile_picture
+                                    ? { uri: `${S3_BASE_URL}${profile.profile_picture}` }
                                     : require('../assets/profilep.png')
                             }
                             style={styles.profileImage}
                         />
                     </View>
 
-                    <TouchableOpacity style={styles.editIcon}>
+                    <TouchableOpacity style={styles.editIcon} onPress={handlePickProfileImage}>
                         <Image
                             source={require('../assets/blueedit.png')}
                             style={styles.editPng}
@@ -244,11 +328,13 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         borderColor: '#005A8D',
         borderWidth: 1,
+        overflow: 'hidden',
     },
     profileImage: {
-        width: 103,
-        height: 103,
-        borderRadius: 35,
+        width: '100%',
+        height: '100%',
+        borderRadius: 60,
+        resizeMode: 'cover',
     },
     editIcon: {
         marginTop: -30,

@@ -1,5 +1,19 @@
 This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
 
+## Firebase Notification Setup
+
+Firebase Cloud Messaging is integrated in the app code. Complete these steps to activate notifications:
+
+1. In Firebase Console, create Android and iOS apps for this project.
+2. Download Android config file and place it at `android/app/google-services.json`.
+3. Download iOS config file and place it at `ios/helomed/GoogleService-Info.plist`.
+4. In Firebase Console, upload your APNs auth key or APNs certificate for the iOS app.
+5. Run Android build normally after syncing dependencies.
+6. On macOS for iOS, run pod install from `ios` folder before launching.
+
+FCM token is automatically generated and stored in AsyncStorage key `fcm_token` during app startup.
+Foreground notifications are displayed via Notifee.
+
 # Getting Started
 
 > **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.

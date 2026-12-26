@@ -16,12 +16,62 @@ import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/nativ
 import { SafeAreaView } from 'react-native-safe-area-context';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import BASE_URL from '../constant/Url';
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
 import AppToast from '../components/AppTost';
 import CartBar from '../components/CartBar';
 
 const { width } = Dimensions.get('window');
 const DEFAULT_IMAGE = require('../assets/noimage.png');
+
+const normalizeImagePaths = (input) => {
+  const output = [];
+
+  const pushValue = (value) => {
+    if (!value) return;
+
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return;
+
+      if (
+        (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
+        (trimmed.startsWith('{') && trimmed.endsWith('}'))
+      ) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          pushValue(parsed);
+          return;
+        } catch (error) {
+          output.push(trimmed);
+          return;
+        }
+      }
+
+      output.push(trimmed);
+      return;
+    }
+
+    if (Array.isArray(value)) {
+      value.forEach(entry => pushValue(entry));
+      return;
+    }
+
+    if (typeof value === 'object') {
+      if (typeof value.uri === 'string') output.push(value.uri);
+      else if (typeof value.url === 'string') output.push(value.url);
+      else if (typeof value.path === 'string') output.push(value.path);
+    }
+  };
+
+  pushValue(input);
+  return output.filter(Boolean);
+};
+
+const toImageUrl = (path) => {
+  if (!path) return null;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(path);
+  return hasScheme ? path : `${S3_BASE_URL}${path}`;
+};
 
 const MedicinesSupplements = () => {
   const navigation = useNavigation();
@@ -88,7 +138,7 @@ const MedicinesSupplements = () => {
         id: item.id,
         title: item.name,
         image: {
-          uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.icon_url}`,
+          uri: `${S3_BASE_URL}${item.icon_url}`,
         },
       }));
 
@@ -133,7 +183,10 @@ const MedicinesSupplements = () => {
   useCallback(() => {
     fetchCartItems();
     fetchWishlistItems();
-  }, [])
+    if (activeCategory) {
+      fetchProductsByCategory(activeCategory, 1);
+    }
+  }, [activeCategory])
 );
 
   const fetchProductsByCategory = async (categoryId, pageNum = 1) => {
@@ -160,20 +213,19 @@ const MedicinesSupplements = () => {
         id: item.id,
         retailer_product_id: item.retailer_product_id || item.id,
         name: item.product_name,
-        composition: item.salt_composition || 'N/A',
-        companyName: item.brand_name || 'N/A',
+        composition: item.salt_composition || '',
+        companyName: item.brand_name || '',
         mrp: item.mrp || 0,
         price: item.price || 0,
+        isStoreOnline: item.retailer?.is_online !== false,
         requiresPrescription: item.requires_prescription || false,
         isLooseAvailable: item.is_loose_available || false,
-        image: item.product_image
-          ? {
-            uri: item.product_image.startsWith('http')
-              ? item.product_image
-              : `https://helomed.s3.ap-south-2.amazonaws.com/${item.product_image}`,
-          }
-          : DEFAULT_IMAGE,
-        storeName: item.retailer?.shop_name || 'N/A',
+        image: (() => {
+          const imagePaths = normalizeImagePaths(item.product_image);
+          const imageUrl = toImageUrl(imagePaths[0]);
+          return imageUrl ? { uri: imageUrl } : DEFAULT_IMAGE;
+        })(),
+        storeName: item.retailer?.shop_name || '',
         category_id: item.product_category || categoryId,
       }));
 
@@ -233,18 +285,17 @@ const MedicinesSupplements = () => {
         id: prod.product_id,
         retailer_product_id: prod.retailer_product_id || prod.product_id,
         name: prod.product_name,
-        composition: prod.salt_composition || 'N/A',
-        companyName: prod.brand_name || 'N/A',
+        composition: prod.salt_composition || '',
+        companyName: prod.brand_name || '',
         mrp: prod.mrp || 0,
         price: prod.price || 0,
-        image: prod.product_image // Fixed 'item' to 'prod' here
-          ? {
-            uri: prod.product_image.startsWith('http')
-              ? prod.product_image
-              : `https://helomed.s3.ap-south-2.amazonaws.com/${prod.product_image}`,
-          }
-          : DEFAULT_IMAGE,
-        storeName: prod.shop_name || 'N/A',
+        isStoreOnline: (prod.retailer?.is_online ?? prod.is_online) !== false,
+        image: (() => {
+          const imagePaths = normalizeImagePaths(prod.product_image);
+          const imageUrl = toImageUrl(imagePaths[0]);
+          return imageUrl ? { uri: imageUrl } : DEFAULT_IMAGE;
+        })(),
+        storeName: prod.shop_name || '',
         category_id: prod.product_category || null,
       }));
 
@@ -290,6 +341,11 @@ const MedicinesSupplements = () => {
   };
 
   const handleAddToCart = async (item) => {
+    if (item.isStoreOnline === false) {
+      showToast("warning", "Store Offline", "Store is offline. Add to cart is unavailable.");
+      return;
+    }
+
     try {
       setAddingId(String(item.id));
 
@@ -325,6 +381,7 @@ const MedicinesSupplements = () => {
         [String(item.retailer_product_id)]: {
           cart_item_id: cartData.cart_item_id,
           quantity: cartData.quantity,
+          unit_price: Number(item.price || 0),
         }
       }));
 
@@ -408,6 +465,7 @@ const MedicinesSupplements = () => {
           cartMap[String(pid)] = {
             cart_item_id: item.id,
             quantity: item.quantity,
+            unit_price: Number(item.price || item.product?.price || 0),
           };
         }
         // also map by product object id if nested
@@ -416,6 +474,7 @@ const MedicinesSupplements = () => {
           cartMap[String(nestedPid)] = {
             cart_item_id: item.id,
             quantity: item.quantity,
+            unit_price: Number(item.price || item.product?.price || 0),
           };
         }
       });
@@ -544,7 +603,8 @@ const MedicinesSupplements = () => {
 
   const ProductCard = ({ item }) => {
     const isAdded = !!cartItems[String(item.retailer_product_id)];
-    const addedQty = cartItems[String(item.retailer_product_id)]?.quantity;
+    const isStoreOffline = item.isStoreOnline === false;
+    const disableCartButton = addingId === String(item.id) || (!isAdded && isStoreOffline);
 
     return (
       <View style={styles.medicincard}>
@@ -622,20 +682,21 @@ const MedicinesSupplements = () => {
         <TouchableOpacity
           style={[
             styles.cartButton,
-            isAdded && { backgroundColor: "#28a745" }
+            isAdded && { backgroundColor: "#034664" },
+            !isAdded && isStoreOffline && styles.cartButtonDisabled,
           ]}
           onPress={() =>
             isAdded
               ? handleRemoveFromCart(item)
               : handleAddToCart(item)
           }
-          disabled={addingId === String(item.id)}
+          disabled={disableCartButton}
         >
           {addingId === String(item.id) ? (
             <ActivityIndicator size="small" color="#fff" />
           ) : (
             <Text style={styles.cartButtonText}>
-              {isAdded ? 'In Cart' : 'Add To Cart'}
+              {isAdded ? 'In Cart' : isStoreOffline ? 'Store Offline' : 'Add To Cart'}
             </Text>
           )}
         </TouchableOpacity>
@@ -926,6 +987,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',
+  },
+  cartButtonDisabled: {
+    backgroundColor: '#9FB1BD',
   },
   cartButtonText: {
     color: '#fff',

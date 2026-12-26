@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1032532098303",
+    "project_id": "mobileapp-3d955",
+    "storage_bucket": "mobileapp-3d955.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1032532098303:android:e03906658592242375e0ca",
+        "android_client_info": {
+          "package_name": "com.helomed"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCGUQiPMKKO5JM5jBBBmLR1mtVFOLJgizY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

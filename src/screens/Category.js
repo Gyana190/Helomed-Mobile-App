@@ -10,42 +10,7 @@ import {
 import React, { useState, useEffect }  from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
-import BASE_URL from '../constant/Url';
-
-const DIABETIC_ESSENTIALS = [
-  {
-    id: 1,
-    name: 'Sugar-Free',
-    image: require('../assets/sugarfree.png'),
-    mrp: 300.25,
-    price: 289.11,
-    discount: '15% off',
-  },
-  {
-    id: 2,
-    name: 'Organic Stevia',
-    image: require('../assets/stevia.png'),
-    mrp: 460.5,
-    price: 400.0,
-    discount: '20% off',
-  },
-  {
-    id: 3,
-    name: 'Glucometer',
-    image: require('../assets/glucometer.png'),
-    mrp: 1860.11,
-    price: 1000.0,
-    discount: '20% off',
-  },
-  {
-    id: 4,
-    name: 'Protein',
-    image: require('../assets/protein.png'),
-    mrp: 1200.0,
-    price: 999.0,
-    discount: '30% off',
-  },
-];
+import BASE_URL, { S3_BASE_URL } from '../constant/Url';
 
 const hairCareProducts = [
   {
@@ -119,6 +84,27 @@ const CATEGORYDATA = [
 const Category = ({ navigation }) => {
   const [categories, setCategories] = useState([]);
   const [activeCategory, setActiveCategory] = useState(null);
+  const [homeData, setHomeData] = useState(null);
+
+  const fetchHomeData = async () => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return;
+
+      const response = await axios.get(
+        `${BASE_URL}user/home`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      setHomeData(response.data?.data || null);
+    } catch (error) {
+      console.log('❌ Home data fetch error:', error.response?.data || error.message);
+    }
+  };
 
   const fetchCategories = async () => {
   console.log("HYYYY");
@@ -141,11 +127,11 @@ const Category = ({ navigation }) => {
     console.log("✅ CATEGORY DATA:", response.data?.data);
     const data = response.data?.data || [];
 
-    const formatted = data.map(item => ({
+      const formatted = data.map(item => ({
       id: item.id,
       title: item.name,
       image: {
-        uri: `https://helomed.s3.ap-south-2.amazonaws.com/${item.icon_url}`,
+        uri: `${S3_BASE_URL}${item.icon_url}`,
       },
     }));
 
@@ -161,6 +147,7 @@ const Category = ({ navigation }) => {
 
 useEffect(() => {
   fetchCategories();
+  fetchHomeData();
 }, []);
 
   return (
@@ -222,72 +209,38 @@ useEffect(() => {
               Explore our hair-care products{' '}
               <Text style={styles.offerText}>Up to 40% off</Text>
             </Text>
-            <TouchableOpacity>
+            <TouchableOpacity
+              onPress={() =>
+                navigation.navigate('Haircareviewall', {
+                  data: homeData?.categories?.haircare || [],
+                })
+              }
+            >
               <Text style={styles.viewAll}>View all</Text>
             </TouchableOpacity>
           </View>
 
           {/* Grid */}
           <View style={styles.productGrid}>
-            {hairCareProducts.map(item => (
+            {(homeData?.categories?.haircare || []).slice(0, 6).map(item => (
               <TouchableOpacity key={item.id} style={styles.productCard}>
-                <Image source={item.image} style={styles.productImage} />
+                <View style={styles.hairProductImageWrap}>
+                  <Image
+                    source={{
+                      uri: item.image
+                        ? `${S3_BASE_URL}${item.image}`
+                        : 'https://via.placeholder.com/100',
+                    }}
+                    style={styles.productImage}
+                  />
+                </View>
                 <Text numberOfLines={2} style={styles.productName}>
-                  {item.name}
+                  {item.product_name}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
         </View>
-      </View>
-
-      {/* Diabatic Section */}
-      {/* ********************** */}
-      <View style={styles.diabeticSection}>
-        {/* Header */}
-        <View style={styles.bestPickHeader}>
-          <Text style={styles.bestPickTitle}>Diabetic essential</Text>
-          <TouchableOpacity>
-            <Text style={styles.viewAll}>View all</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Horizontal list */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 16 }}
-        >
-          {DIABETIC_ESSENTIALS.map(item => (
-            <View key={item.id} style={styles.bestPickCard}>
-              {/* The Badge Container - No absolute position used */}
-              <View style={styles.badgeWrapper}>
-                <ImageBackground
-                  source={require('../assets/quantity.png')} // Replace with your actual filename
-                  style={styles.discountBackgroundImage}
-                  resizeMode="contain"
-                >
-                  <Text style={styles.discountTextTop}>
-                    {item.discount.split('%')[0]}%
-                  </Text>
-                  <Text style={styles.discountTextBottom}>Off</Text>
-                </ImageBackground>
-              </View>
-              <Image source={item.image} style={styles.bestPickImage} />
-
-              <Text numberOfLines={2} style={styles.bestPickName}>
-                {item.name}
-              </Text>
-
-              <Text style={styles.mrp}>₹ {item.mrp}</Text>
-              <Text style={styles.price}>₹ {item.price}</Text>
-
-              <TouchableOpacity style={styles.addBtn}>
-                <Text style={styles.addText}>ADD</Text>
-              </TouchableOpacity>
-            </View>
-          ))}
-        </ScrollView>
       </View>
     </ScrollView>
   );
@@ -414,6 +367,18 @@ const styles = StyleSheet.create({
     backgroundColor: '#F2F0EF',
     padding: 15,
     borderRadius: 10,
+  },
+  hairProductImageWrap: {
+    backgroundColor: '#fff',
+    width: '100%',
+    height: 90,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
   },
 
   productImage: {

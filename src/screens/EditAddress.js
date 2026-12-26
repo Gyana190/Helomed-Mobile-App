@@ -107,7 +107,11 @@ const EditAddress = ({ onSave, onClose, hideTypeSelection = false }) => {
         'Permission Required',
         'Location permission is required to fetch your address.',
         [
-          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => navigation.goBack(),
+          },
           { text: 'Try Again', onPress: getCurrentLocation },
         ]
       );
@@ -118,7 +122,11 @@ const EditAddress = ({ onSave, onClose, hideTypeSelection = false }) => {
         'Permission Blocked',
         'Please enable location permission from settings.',
         [
-          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => navigation.goBack(),
+          },
           {
             text: 'Open Settings',
             onPress: () => {
@@ -178,6 +186,29 @@ const fetchLocation = () => {
 
   // ---------------- SAVE ADDRESS ----------------
   const handleSave = async () => {
+    if (Platform.OS === 'android') {
+      const hasLocationPermission = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+      );
+
+      if (!hasLocationPermission) {
+        Alert.alert(
+          'Permission Required',
+          'Please enable location permission to save address.',
+          [
+            { text: 'Cancel', style: 'cancel', onPress: () => navigation.goBack() },
+            {
+              text: 'Open Settings',
+              onPress: () => {
+                Linking.openSettings();
+              },
+            },
+          ],
+        );
+        return;
+      }
+    }
+
     const data = {
       full_address: address,
       latitude: location.latitude,
